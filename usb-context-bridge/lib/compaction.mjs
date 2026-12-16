@@ -416,7 +416,7 @@ function planCompactPrompt(project, reconciliation, { maxChars = 12000 } = {}) {
           : 'IDs unavailable';
         idNote = ` Omitted decision IDs: ${idList}. Full record: usb_context_get (MCP) or context-anything status ${projectId} --json (CLI).`;
       }
-      out.push(`[BUDGET WARNING: Compacted ${parts.join(' and ')} to fit ${budget} chars (~${approxTokens(budget)} tokens). Protected context preserved.${idNote}]`);
+      out.push(`[BUDGET WARNING: Compacted ${parts.join(' and ')} to fit ${budget} chars (~${approxTokens(budget)} approx tokens). Protected preserved.${idNote}]`);
     }
     out.push('CONTEXT MANIFEST (JSON):', JSON.stringify(manifest));
     return {

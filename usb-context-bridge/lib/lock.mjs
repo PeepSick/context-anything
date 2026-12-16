@@ -244,11 +244,27 @@ export function cleanupAbandonedTempFiles(maxAgeMs = 60_000) {
   return removed;
 }
 
+const heldProjectLocks = new Map();
+
 export function withProjectLock(projectId, operation, fn, opts = {}) {
-  const handle = acquireProjectLock(projectId, { ...opts, operation });
+  const safeId = validateProjectId(projectId);
+  const heldDepth = heldProjectLocks.get(safeId) || 0;
+  if (heldDepth > 0) {
+    heldProjectLocks.set(safeId, heldDepth + 1);
+    try {
+      return fn();
+    } finally {
+      const nextDepth = (heldProjectLocks.get(safeId) || 1) - 1;
+      if (nextDepth <= 0) heldProjectLocks.delete(safeId);
+      else heldProjectLocks.set(safeId, nextDepth);
+    }
+  }
+  const handle = acquireProjectLock(safeId, { ...opts, operation });
+  heldProjectLocks.set(safeId, 1);
   try {
     return fn();
   } finally {
+    heldProjectLocks.delete(safeId);
     releaseProjectLock(handle);
   }
 }

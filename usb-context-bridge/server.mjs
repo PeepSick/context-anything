@@ -234,6 +234,31 @@ export const MCP_TOOLS = [
         maxChars: { type: 'integer', minimum: 400, maximum: 200000 }
       }
     }
+  },
+  {
+    name: 'usb_context_list_archives',
+    description: 'List sealed, hash-verified recovery archives in the local backups directory, optionally filtered by project.',
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: { projectId: { type: 'string' } }
+    }
+  },
+  {
+    name: 'usb_context_restore_archive',
+    description: 'Verify an archive hash and restore its records into the project. The archive must live inside the data backups directory; a pre-restore backup is created first.',
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['projectId', 'archiveFile'],
+      properties: {
+        projectId: { type: 'string' },
+        archiveFile: { type: 'string' },
+        expectedRevision: { type: 'integer', minimum: 1 }
+      }
+    }
   }
 ];
 
@@ -245,7 +270,8 @@ const WRITE_TOOLS = new Set([
   'usb_context_checkpoint',
   'usb_context_record_decision',
   'usb_context_update_task',
-  'usb_context_update_project'
+  'usb_context_update_project',
+  'usb_context_restore_archive'
 ]);
 
 function validateToolArgs(toolDef, args) {
@@ -494,6 +520,24 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
       case 'usb_context_validate': {
         const id = assertProjectAccess(args.projectId);
         return core.verifyProject(id);
+      }
+
+      case 'usb_context_list_archives': {
+        const effectiveId = args.projectId ? assertProjectAccess(args.projectId) : (scopedProjectId || null);
+        const list = core.listArchives(effectiveId);
+        core.assertNoSecrets(list, 'mcp-list-archives');
+        return list;
+      }
+
+      case 'usb_context_restore_archive': {
+        const id = assertProjectAccess(args.projectId);
+        dirtyDuringSession = true;
+        const res = core.restoreArchive(args.archiveFile, {
+          projectId: id,
+          expectedRevision: args.expectedRevision ?? null
+        });
+        core.assertNoSecrets(res, 'mcp-restore-archive');
+        return res;
       }
 
       case 'usb_context_export': {

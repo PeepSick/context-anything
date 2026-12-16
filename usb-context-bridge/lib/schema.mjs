@@ -312,18 +312,19 @@ export function validateCheckpointEntry(cp, index = 0) {
   if (cp.parentCheckpointId !== null && cp.parentCheckpointId !== undefined) {
     assertString(cp.parentCheckpointId, `checkpoints[${index}].parentCheckpointId`, { maxLen: 64 });
   }
-  if (cp.integrity) {
-    if (cp.integrity.algorithm !== 'sha256-canonical-v1' || typeof cp.integrity.digest !== 'string') {
-      throw new Error(`Invalid checkpoint integrity metadata at ${cp.checkpointId}.`);
-    }
-    const { integrity, protected: isProtected, label, kind, ...rest } = cp;
-    // Note: in v0.2.0, integrity was computed over cpCore before label/protected/kind existed on v1.1;
-    // support verifying either v1.1 core or v0.2.0 core shape accurately.
-    const digestV11 = sha256Canonical({ ...rest, ...(label !== undefined ? { label } : {}), ...(kind !== undefined ? { kind } : {}), ...(isProtected !== undefined ? { protected: isProtected } : {}) });
-    const digestV10 = sha256Canonical(rest);
-    if (integrity.digest !== digestV11 && integrity.digest !== digestV10) {
-      throw new Error(`Checkpoint integrity mismatch at ${cp.checkpointId}.`);
-    }
+  if (!cp.integrity || typeof cp.integrity !== 'object' || Array.isArray(cp.integrity)) {
+    throw new Error(`Checkpoint integrity metadata is missing at ${cp.checkpointId}.`);
+  }
+  if (cp.integrity.algorithm !== 'sha256-canonical-v1' || typeof cp.integrity.digest !== 'string') {
+    throw new Error(`Invalid checkpoint integrity metadata at ${cp.checkpointId}.`);
+  }
+  const { integrity, protected: isProtected, label, kind, ...rest } = cp;
+  // Note: in v0.2.0, integrity was computed over cpCore before label/protected/kind existed on v1.1;
+  // support verifying either v1.1 core or v0.2.0 core shape accurately.
+  const digestV11 = sha256Canonical({ ...rest, ...(label !== undefined ? { label } : {}), ...(kind !== undefined ? { kind } : {}), ...(isProtected !== undefined ? { protected: isProtected } : {}) });
+  const digestV10 = sha256Canonical(rest);
+  if (integrity.digest !== digestV11 && integrity.digest !== digestV10) {
+    throw new Error(`Checkpoint integrity mismatch at ${cp.checkpointId}.`);
   }
   return cp;
 }

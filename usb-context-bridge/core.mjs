@@ -5,6 +5,7 @@ import {
   getDataDir,
   getPaths,
   ensureDirs,
+  isPathWithinOrEqual,
   validateProjectId,
   slugifyId,
   projectFilePath,
@@ -61,6 +62,7 @@ export {
   getDataDir,
   getPaths,
   ensureDirs,
+  isPathWithinOrEqual,
   validateProjectId,
   slugifyId,
   projectFilePath,
@@ -120,25 +122,149 @@ function loadProjectRawUnsafe(projectId) {
   return safeJsonParse(raw);
 }
 
+function quarantineCorruptedCheckpoints(projectId, raw) {
+  const rawCheckpoints = Array.isArray(raw.checkpoints) ? raw.checkpoints : [];
+  const validCheckpoints = [];
+  const quarantined = [];
+  for (let i = 0; i < rawCheckpoints.length; i++) {
+    const cp = rawCheckpoints[i];
+    try {
+      validateCheckpointEntry(cp, i);
+      validCheckpoints.push(cp);
+    } catch (err) {
+      quarantined.push({
+        index: i,
+        checkpointId: cp && cp.checkpointId ? String(cp.checkpointId) : `index-${i}`,
+        error: err.message
+      });
+    }
+  }
+  if (quarantined.length === 0) return null;
+  const { integrity: _ignoredIntegrity, ...withoutIntegrity } = raw;
+  const cleaned = { ...withoutIntegrity, checkpoints: validCheckpoints };
+  // Validate the remaining project structure; only checkpoint corruption is isolated.
+  const cleanedValidated = validateProjectRecord(cleaned);
+  const { backupsDir } = ensureDirs();
+  const filePath = projectFilePath(projectId);
+  const ts = new Date().toISOString().replace(/[:.]/g, '-');
+  const rawBackup = safePathWithin(backupsDir, `${projectId}.${ts}.${crypto.randomBytes(2).toString('hex')}.pre-checkpoint-quarantine.raw.json`);
+  fs.copyFileSync(filePath, rawBackup);
+  const backupBytes = fs.readFileSync(rawBackup);
+  const backupSha256 = crypto.createHash('sha256').update(backupBytes).digest('hex');
+  const migratedAt = new Date().toISOString();
+  const quarantineMeta = {
+    migratedAt,
+    reason: 'corrupted-checkpoints-isolated',
+    backupFile: path.basename(rawBackup),
+    backupSha256,
+    fromRevision: raw.revision || 1,
+    toRevision: (raw.revision || 1) + 1,
+    quarantined
+  };
+  const existingMeta = cleanedValidated.migrationMeta && typeof cleanedValidated.migrationMeta === 'object' && !Array.isArray(cleanedValidated.migrationMeta)
+    ? cleanedValidated.migrationMeta
+    : {};
+  const withMeta = {
+    ...cleanedValidated,
+    revision: (raw.revision || 1) + 1,
+    updatedAt: migratedAt,
+    migrationMeta: {
+      ...existingMeta,
+      checkpointQuarantine: {
+        ...quarantineMeta,
+        previousBackfill: existingMeta.integrityBackfill || null
+      }
+    }
+  };
+  delete withMeta.integrity;
+  const sealed = validateProjectRecord(sealProjectRecord(withMeta));
+  assertNoSecrets(sealed, 'project-checkpoint-quarantine');
+  atomicWriteJson(filePath, sealed);
+  if (process.stderr && typeof process.stderr.write === 'function') {
+    process.stderr.write(
+      `[context-anything] WARNING: Project "${projectId}" had ${quarantined.length} corrupted checkpoint(s) isolated (${quarantined.map((q) => q.checkpointId).join(', ')}). Raw backup saved as backups/${path.basename(rawBackup)}; quarantine recorded in migrationMeta.checkpointQuarantine.\n`
+    );
+  }
+  return sealed;
+}
+
 export function loadProject(projectId, { autoMigrate = true } = {}) {
   ensureDirs();
-  const parsed = loadProjectRawUnsafe(projectId);
-  if (autoMigrate && isLegacyProject(parsed)) {
-    return withProjectLock(projectId, 'migrate', () => {
-      const fresh = loadProjectRawUnsafe(projectId);
-      if (!isLegacyProject(fresh)) return validateProjectRecord(fresh);
-      const { backupsDir } = ensureDirs();
-      const ts = new Date().toISOString().replace(/[:.]/g, '-');
-      const rawBackup = safePathWithin(backupsDir, `${projectId}.${ts}.${crypto.randomBytes(2).toString('hex')}.pre-migration.raw.json`);
-      fs.copyFileSync(projectFilePath(projectId), rawBackup);
-      const migrated = migrateProjectRecord(fresh);
-      migrated.revision = (fresh.revision || 0) + 1;
-      const sealed = validateProjectRecord(sealProjectRecord(migrated));
-      atomicWriteJson(projectFilePath(projectId), sealed);
-      return sealed;
+  let parsed = loadProjectRawUnsafe(projectId);
+  if (autoMigrate && (isLegacyProject(parsed) || parsed.integrity === undefined)) {
+    parsed = withProjectLock(projectId, 'migrate', () => {
+      let current = loadProjectRawUnsafe(projectId);
+      if (isLegacyProject(current)) {
+        const { backupsDir } = ensureDirs();
+        const ts = new Date().toISOString().replace(/[:.]/g, '-');
+        const rawBackup = safePathWithin(backupsDir, `${projectId}.${ts}.${crypto.randomBytes(2).toString('hex')}.pre-migration.raw.json`);
+        fs.copyFileSync(projectFilePath(projectId), rawBackup);
+        const migrated = migrateProjectRecord(current);
+        migrated.revision = (current.revision || 0) + 1;
+        current = validateProjectRecord(sealProjectRecord(migrated));
+        assertNoSecrets(current, 'project-migrate');
+        atomicWriteJson(projectFilePath(projectId), current);
+      }
+      if (current.integrity === undefined) {
+        const { backupsDir } = ensureDirs();
+        const filePath = projectFilePath(projectId);
+        const ts = new Date().toISOString().replace(/[:.]/g, '-');
+        const rawBackup = safePathWithin(backupsDir, `${projectId}.${ts}.${crypto.randomBytes(2).toString('hex')}.pre-integrity-seal.raw.json`);
+        fs.copyFileSync(filePath, rawBackup);
+        const backupBytes = fs.readFileSync(rawBackup);
+        const backupSha256 = crypto.createHash('sha256').update(backupBytes).digest('hex');
+        const migratedAt = new Date().toISOString();
+        const backfillMeta = {
+          migratedAt,
+          previousIntegrity: 'missing',
+          backupFile: path.basename(rawBackup),
+          backupSha256,
+          fromRevision: current.revision || 1,
+          toRevision: current.revision || 1
+        };
+        const existingMeta = current.migrationMeta && typeof current.migrationMeta === 'object' && !Array.isArray(current.migrationMeta)
+          ? current.migrationMeta
+          : {};
+        const withMeta = {
+          ...current,
+          migrationMeta: { ...existingMeta, integrityBackfill: backfillMeta }
+        };
+        const sealed = validateProjectRecord(sealProjectRecord(withMeta));
+        assertNoSecrets(sealed, 'project-integrity-backfill');
+        const auditFile = safePathWithin(backupsDir, `${projectId}.${ts}.${crypto.randomBytes(2).toString('hex')}.integrity-migration.json`);
+        atomicWriteJson(auditFile, {
+          migrationType: 'integrity-backfill',
+          projectId,
+          ...backfillMeta,
+          migrationRecordFile: path.basename(auditFile),
+          projectIntegrityDigest: sealed.integrity.digest
+        });
+        atomicWriteJson(filePath, sealed);
+        if (process.stderr && typeof process.stderr.write === 'function') {
+          process.stderr.write(
+            `[context-anything] WARNING: Project "${projectId}" had no integrity hash. Raw backup saved as backups/${path.basename(rawBackup)}; migration recorded in migrationMeta.integrityBackfill and backups/${path.basename(auditFile)}.\n`
+          );
+        }
+        current = sealed;
+      }
+      return current;
     });
   }
-  return validateProjectRecord(parsed);
+  try {
+    return validateProjectRecord(parsed);
+  } catch (err) {
+    if (!autoMigrate) throw err;
+    return withProjectLock(projectId, 'quarantine-checkpoints', () => {
+      const fresh = loadProjectRawUnsafe(projectId);
+      try {
+        return validateProjectRecord(fresh);
+      } catch (freshErr) {
+        const isolated = quarantineCorruptedCheckpoints(projectId, fresh);
+        if (!isolated) throw freshErr;
+        return isolated;
+      }
+    });
+  }
 }
 
 export function saveProject(project, { expectedRevision = null, operation = 'save' } = {}) {
@@ -471,24 +597,53 @@ function applyCheckpointRetention(checkpoints, policy = {}) {
   return splitCheckpointRetention(checkpoints, policy).kept;
 }
 
-function archiveDroppedCheckpoints(projectId, dropped, reason = 'auto-retention') {
-  if (!dropped || dropped.length === 0) return null;
+const ARCHIVE_SUFFIXES = {
+  'checkpoint-archive': 'checkpoints-archive.json',
+  'verification-evidence-archive': 'evidence-archive.json',
+  'task-history-archive': 'task-history-archive.json'
+};
+
+function sealArchiveRecord(archive) {
+  const { integrity: _ignoredIntegrity, ...rest } = archive;
+  return {
+    ...rest,
+    integrity: {
+      algorithm: 'sha256-canonical-v1',
+      digest: sha256Canonical(rest)
+    }
+  };
+}
+
+function writeVerifiedArchive(projectId, { archiveType, fieldName, records, reason }) {
+  if (!ARCHIVE_SUFFIXES[archiveType]) throw new Error(`Unsupported archiveType: ${archiveType}`);
+  if (!Array.isArray(records) || records.length === 0) return null;
   const safeId = validateProjectId(projectId);
   const { backupsDir } = ensureDirs();
   const ts = new Date().toISOString().replace(/[:.]/g, '-');
-  const archive = {
-    archiveType: 'checkpoint-archive',
+  const archive = sealArchiveRecord({
+    archiveType,
     archiveVersion: 1,
+    archiveId: `arc-${crypto.randomBytes(6).toString('hex')}`,
     projectId: safeId,
     archivedAt: new Date().toISOString(),
     reason,
-    checkpointCount: dropped.length,
-    checkpoints: dropped
-  };
-  assertNoSecrets(archive, 'checkpoint-archive');
-  const target = safePathWithin(backupsDir, `${safeId}.${ts}.${crypto.randomBytes(2).toString('hex')}.checkpoints-archive.json`);
+    recordCount: records.length,
+    ...(archiveType === 'checkpoint-archive' ? { checkpointCount: records.length } : {}),
+    [fieldName]: records
+  });
+  assertNoSecrets(archive, archiveType);
+  const target = safePathWithin(backupsDir, `${safeId}.${ts}.${crypto.randomBytes(2).toString('hex')}.${ARCHIVE_SUFFIXES[archiveType]}`);
   atomicWriteJson(target, archive);
   return target;
+}
+
+function archiveDroppedCheckpoints(projectId, dropped, reason = 'auto-retention') {
+  return writeVerifiedArchive(projectId, {
+    archiveType: 'checkpoint-archive',
+    fieldName: 'checkpoints',
+    records: dropped,
+    reason
+  });
 }
 
 function retainCheckpointsOrArchive(projectId, checkpoints, policy, reason = 'auto-retention') {
@@ -504,24 +659,7 @@ function splitOldestOverLimit(records, limit) {
 }
 
 function archiveDroppedHistoryRecords(projectId, { archiveType, fieldName, dropped, reason }) {
-  if (!dropped || dropped.length === 0) return null;
-  const safeId = validateProjectId(projectId);
-  const { backupsDir } = ensureDirs();
-  const ts = new Date().toISOString().replace(/[:.]/g, '-');
-  const archive = {
-    archiveType,
-    archiveVersion: 1,
-    projectId: safeId,
-    archivedAt: new Date().toISOString(),
-    reason,
-    recordCount: dropped.length,
-    [fieldName]: dropped
-  };
-  assertNoSecrets(archive, archiveType);
-  const suffix = archiveType === 'verification-evidence-archive' ? 'evidence-archive' : 'task-history-archive';
-  const target = safePathWithin(backupsDir, `${safeId}.${ts}.${crypto.randomBytes(2).toString('hex')}.${suffix}.json`);
-  atomicWriteJson(target, archive);
-  return target;
+  return writeVerifiedArchive(projectId, { archiveType, fieldName, records: dropped, reason });
 }
 
 function retainEvidenceOrArchive(projectId, evidence, reason = 'verification-evidence-cap') {
@@ -548,6 +686,234 @@ function retainTaskHistoryOrArchive(projectId, history, reason = 'task-history-c
     });
   }
   return kept;
+}
+
+function isArchiveEnvelope(value) {
+  return Boolean(
+    value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.prototype.hasOwnProperty.call(ARCHIVE_SUFFIXES, value.archiveType)
+  );
+}
+
+function verifyArchiveEnvelope(archive) {
+  if (!isArchiveEnvelope(archive)) {
+    const err = new Error('Not a Context Anything archive envelope.');
+    err.code = 'ARCHIVE_TYPE_INVALID';
+    throw err;
+  }
+  if (!archive.integrity || typeof archive.integrity !== 'object' || Array.isArray(archive.integrity)) {
+    const err = new Error('Archive integrity hash is missing; refusing to trust an unverifiable archive.');
+    err.code = 'ARCHIVE_INTEGRITY_MISSING';
+    throw err;
+  }
+  if (archive.integrity.algorithm !== 'sha256-canonical-v1' || typeof archive.integrity.digest !== 'string' || !/^[0-9a-f]{64}$/i.test(archive.integrity.digest)) {
+    const err = new Error('Invalid archive integrity algorithm or digest format.');
+    err.code = 'ARCHIVE_INTEGRITY_INVALID';
+    throw err;
+  }
+  const { integrity, ...rest } = archive;
+  const expected = sha256Canonical(rest);
+  if (integrity.digest.toLowerCase() !== expected) {
+    const err = new Error(`Archive integrity mismatch (expected ${expected.slice(0, 12)}..., got ${integrity.digest.slice(0, 12)}...). Archive may be corrupted or tampered.`);
+    err.code = 'ARCHIVE_INTEGRITY_MISMATCH';
+    throw err;
+  }
+  return archive;
+}
+
+function archiveRecords(archive) {
+  if (archive.archiveType === 'checkpoint-archive') {
+    if (!Array.isArray(archive.checkpoints)) throw new Error('Checkpoint archive is missing checkpoints[].');
+    archive.checkpoints.forEach((cp, i) => validateCheckpointEntry(cp, i));
+    return archive.checkpoints;
+  }
+  if (archive.archiveType === 'verification-evidence-archive') {
+    if (!Array.isArray(archive.verificationEvidence)) throw new Error('Evidence archive is missing verificationEvidence[].');
+    for (const record of archive.verificationEvidence) {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('Evidence archive contains an invalid record.');
+    }
+    return archive.verificationEvidence;
+  }
+  if (archive.archiveType === 'task-history-archive') {
+    if (!Array.isArray(archive.taskHistory)) throw new Error('Task-history archive is missing taskHistory[].');
+    for (const record of archive.taskHistory) {
+      if (!record || typeof record !== 'object' || Array.isArray(record)) throw new Error('Task-history archive contains an invalid record.');
+    }
+    return archive.taskHistory;
+  }
+  throw new Error(`Unsupported archiveType: ${archive.archiveType}`);
+}
+
+function resolveArchiveFile(archiveFile) {
+  if (!archiveFile || typeof archiveFile !== 'string') {
+    const err = new Error('Archive file path or filename is required.');
+    err.code = 'ARCHIVE_NOT_FOUND';
+    throw err;
+  }
+  const { backupsDir } = ensureDirs();
+  const raw = archiveFile.trim();
+  const candidate = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(backupsDir, raw);
+  const root = path.resolve(backupsDir);
+  if (!isPathWithinOrEqual(candidate, root) || path.resolve(candidate) === root) {
+    const err = new Error('Archive path must stay inside the data backups directory.');
+    err.code = 'ARCHIVE_PATH_FORBIDDEN';
+    throw err;
+  }
+  assertNoSymlinkInChain(candidate, root);
+  if (!fs.existsSync(candidate)) {
+    const err = new Error(`Archive not found: ${raw}`);
+    err.code = 'ARCHIVE_NOT_FOUND';
+    throw err;
+  }
+  const st = fs.lstatSync(candidate);
+  if (!st.isFile() || st.isSymbolicLink()) {
+    const err = new Error('Archive path must point to a regular file.');
+    err.code = 'ARCHIVE_PATH_FORBIDDEN';
+    throw err;
+  }
+  return candidate;
+}
+
+function readAndVerifyArchive(archiveFile, { expectedProjectId = null } = {}) {
+  const resolved = resolveArchiveFile(archiveFile);
+  const raw = readFileBounded(resolved, MAX_JSON_BYTES);
+  const parsed = safeJsonParse(raw);
+  verifyArchiveEnvelope(parsed);
+  validateProjectId(parsed.projectId);
+  if (expectedProjectId && parsed.projectId !== expectedProjectId) {
+    const err = new Error(`Archive belongs to project "${parsed.projectId}", not "${expectedProjectId}".`);
+    err.code = 'ARCHIVE_PROJECT_MISMATCH';
+    throw err;
+  }
+  archiveRecords(parsed);
+  assertNoSecrets(parsed, 'archive-read');
+  return { archive: parsed, archiveFile: resolved, archiveDigest: parsed.integrity.digest };
+}
+
+export function listArchives(projectId = null, { verifyIntegrity = true } = {}) {
+  const { backupsDir } = ensureDirs();
+  const expectedId = projectId ? validateProjectId(projectId) : null;
+  const results = [];
+  const entries = fs.readdirSync(backupsDir).filter((name) =>
+    Object.values(ARCHIVE_SUFFIXES).some((suffix) => name.endsWith(`.${suffix}`))
+  );
+  for (const name of entries) {
+    if (expectedId && !name.startsWith(`${expectedId}.`)) continue;
+    const full = path.join(backupsDir, name);
+    try {
+      const raw = readFileBounded(full, MAX_JSON_BYTES);
+      const parsed = safeJsonParse(raw);
+      if (!isArchiveEnvelope(parsed)) continue;
+      let integrityValid = null;
+      let integrityError = null;
+      if (verifyIntegrity) {
+        try {
+          verifyArchiveEnvelope(parsed);
+          integrityValid = true;
+        } catch (err) {
+          integrityValid = false;
+          integrityError = err.code || err.message;
+        }
+      }
+      const records = archiveRecords(parsed);
+      results.push({
+        archiveFile: name,
+        archiveId: parsed.archiveId || null,
+        archiveType: parsed.archiveType,
+        archiveVersion: parsed.archiveVersion,
+        projectId: parsed.projectId,
+        archivedAt: parsed.archivedAt,
+        reason: parsed.reason,
+        recordCount: records.length,
+        integrityAlgorithm: parsed.integrity?.algorithm || null,
+        integrityDigest: parsed.integrity?.digest || null,
+        integrityValid,
+        integrityError
+      });
+    } catch {
+      // Ignore unrelated/malformed backup files when listing
+    }
+  }
+  return results.sort((a, b) => String(b.archivedAt || '').localeCompare(String(a.archivedAt || '')));
+}
+
+export function restoreArchive(archiveFile, { projectId = null, expectedRevision = null } = {}) {
+  ensureDirs();
+  const archiveArgs = projectId ? { expectedProjectId: validateProjectId(projectId) } : {};
+  const { archive, archiveFile: resolved, archiveDigest } = readAndVerifyArchive(archiveFile, archiveArgs);
+  const targetId = validateProjectId(projectId || archive.projectId);
+  if (archive.projectId !== targetId) {
+    const err = new Error(`Archive belongs to project "${archive.projectId}", not "${targetId}".`);
+    err.code = 'ARCHIVE_PROJECT_MISMATCH';
+    throw err;
+  }
+  const records = archiveRecords(archive);
+  return withProjectLock(targetId, 'restore-archive', () => {
+    const project = loadProject(targetId);
+    checkRevision(project, expectedRevision);
+    const updated = structuredClone(project);
+    let restoredRecords = [];
+    if (archive.archiveType === 'checkpoint-archive') {
+      const existingIds = new Set((updated.checkpoints || []).map((cp) => cp.checkpointId));
+      restoredRecords = records.filter((cp) => !existingIds.has(cp.checkpointId)).map((cp) => structuredClone(cp));
+      for (const cp of restoredRecords) existingIds.add(cp.checkpointId);
+      updated.checkpoints = [...restoredRecords, ...(updated.checkpoints || [])]
+        .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+    } else if (archive.archiveType === 'verification-evidence-archive') {
+      const current = Array.isArray(updated.taskState?.verificationEvidence) ? updated.taskState.verificationEvidence : [];
+      const seen = new Set(current.map((e) => (e && e.id ? `id:${e.id}` : `hash:${sha256Canonical(e)}`)));
+      restoredRecords = records.filter((e) => {
+        const key = e && e.id ? `id:${e.id}` : `hash:${sha256Canonical(e)}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }).map((e) => structuredClone(e));
+      updated.taskState = { ...updated.taskState, verificationEvidence: [...restoredRecords, ...current] };
+    } else if (archive.archiveType === 'task-history-archive') {
+      const current = Array.isArray(updated.taskHistory) ? updated.taskHistory : [];
+      const seen = new Set(current.map((e) => sha256Canonical(e)));
+      restoredRecords = records.filter((e) => {
+        const key = sha256Canonical(e);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }).map((e) => structuredClone(e));
+      updated.taskHistory = [...restoredRecords, ...current];
+    }
+    if (restoredRecords.length === 0) {
+      return {
+        restored: true,
+        alreadyPresent: true,
+        archiveType: archive.archiveType,
+        archiveId: archive.archiveId || null,
+        archiveFile: path.basename(resolved),
+        archiveDigest,
+        projectId: targetId,
+        restoredCount: 0,
+        revision: project.revision || 1,
+        project
+      };
+    }
+    const backup = createBackupSnapshot(project, 'pre-archive-restore');
+    updated.revision = (project.revision || 1) + 1;
+    updated.updatedAt = new Date().toISOString();
+    const validated = validateProjectRecord(sealProjectRecord(updated));
+    assertNoSecrets(validated, 'archive-restore');
+    atomicWriteJson(projectFilePath(targetId), validated);
+    return {
+      restored: true,
+      alreadyPresent: false,
+      archiveType: archive.archiveType,
+      archiveId: archive.archiveId || null,
+      archiveFile: path.basename(resolved),
+      archiveDigest,
+      projectId: targetId,
+      restoredCount: restoredRecords.length,
+      backupFile: backup.backupFile,
+      revision: validated.revision,
+      project: validated
+    };
+  });
 }
 
 function buildCheckpointObject(project, { sourceAgent = 'manual', kind = 'manual', label = '', isProtected = false, summary = '', nextAction = '', completedStep = '', testResult = '', refreshGit = true } = {}) {
@@ -814,6 +1180,10 @@ export function restoreBackup(backupPath, { strategy = 'reject', confirm = false
   let parsed = safeJsonParse(raw);
   if (parsed.encryptedFormat === 'usb-context-bridge-enc-v1') {
     parsed = decryptPortableBackup(parsed, password);
+  }
+  if (isArchiveEnvelope(parsed)) {
+    const restored = restoreArchive(resolved);
+    return { project: restored.project, strategy: 'archive-restore', archiveRestore: restored };
   }
   return importPackage(parsed, { strategy, confirm, newProjectId, allowLegacyUnsigned: true });
 }
@@ -1091,6 +1461,7 @@ export function verifyProject(projectId) {
   if (!fs.existsSync(fp)) throw new Error(`Project not found: ${projectId}`);
   const raw = readFileBounded(fp, MAX_JSON_BYTES);
   const parsed = safeJsonParse(raw);
+  const integrityPresent = Object.prototype.hasOwnProperty.call(parsed, 'integrity') && parsed.integrity !== undefined;
   const validated = validateProjectRecord(parsed);
   const findings = scanForSecrets(validated);
 
@@ -1103,6 +1474,17 @@ export function verifyProject(projectId) {
     }
   }
 
+  const backfill = validated.migrationMeta && typeof validated.migrationMeta === 'object'
+    ? validated.migrationMeta.integrityBackfill || null
+    : null;
+  const warnings = [];
+  if (!integrityPresent) {
+    warnings.push('Project integrity hash is missing. Load the project to create a raw backup and recorded integrity backfill, or re-initialize it.');
+  }
+  if (backfill) {
+    warnings.push(`Project integrity hash was backfilled at ${backfill.migratedAt || 'unknown time'} with a raw backup (${backfill.backupFile || 'unknown'}).`);
+  }
+
   return {
     projectId: validated.projectId,
     validSchema: true,
@@ -1111,7 +1493,17 @@ export function verifyProject(projectId) {
     checkpointCount: cps.length,
     brokenParentLinks: brokenLinks,
     secretFindings: findings,
-    cleanSecrets: findings.length === 0
+    cleanSecrets: findings.length === 0,
+    cleanIntegrity: integrityPresent,
+    integrity: {
+      present: integrityPresent,
+      status: integrityPresent ? (backfill ? 'VALID_WITH_RECORDED_BACKFILL' : 'VALID') : 'MISSING',
+      algorithm: parsed.integrity?.algorithm || null,
+      digest: parsed.integrity?.digest || null,
+      backfilled: Boolean(backfill),
+      migration: backfill
+    },
+    warnings
   };
 }
 

@@ -63,7 +63,10 @@ test('mcp: stdio protocol compliance, project scope isolation, read-only mode, a
       await mcp.call({ jsonrpc: '2.0', method: 'notifications/initialized' });
 
       const list = await mcp.call({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
-      assert.equal(list.result.tools.length, 12);
+      assert.equal(list.result.tools.length, 14);
+      const toolNames = list.result.tools.map((t) => t.name);
+      assert.ok(toolNames.includes('usb_context_list_archives'));
+      assert.ok(toolNames.includes('usb_context_restore_archive'));
 
       // Unknown method returns -32601
       const unk = await mcp.call({ jsonrpc: '2.0', id: 3, method: 'resources/unknown' });

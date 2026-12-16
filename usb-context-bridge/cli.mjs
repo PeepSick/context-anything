@@ -104,7 +104,10 @@ Commands:
   approve-repo <projectId>               Approve an imported local repoPath for automatic Git inspection
   watch      <projectId> [--interval 60] Optional lightweight watcher for Git/task changes
   backup     <projectId> [--out file] [--password pass] [--force]
-  restore    <backupFile> [--strategy ...] [--confirm] [--password pass]
+  restore    <backupFile> [--strategy ...] [--confirm] [--password pass] (archives are hash-verified and restored too)
+  archives   [projectId] [--json]        List sealed recovery archives and hash verification status
+  restore-archive <archiveFile> [--project id] [--json]
+                                         Verify archive hash and restore records (pre-restore backup first)
   platforms  [--detect] [--json]         List platforms and evidence-backed support status
   setup      [platform|rules] [--detect] [--id proj] [--global] [--allow-global] [--read-only] [--dry-run] [--apply] [--verify] [--rollback] [--remove]
   gc         <projectId> [--dry-run|--apply] [--max-keep N]
@@ -114,7 +117,9 @@ Commands:
 
 Global Flags:
   --json     Machine-readable JSON output
-  --version  Print version`);
+  --version  Print version
+
+Budget note: --max-chars is a character limit enforced on output. approxTokens is a rough display estimate only and never guarantees a model's real context-window limit; you are responsible for the target model's limit.`);
 }
 
 function exitCodeForError(err) {
@@ -123,7 +128,7 @@ function exitCodeForError(err) {
   if (err.code === 'PROJECT_EXISTS' || err.code === 'IMPORT_CONFLICT' || err.code === 'REVISION_CONFLICT' || err.code === 'MERGE_CONFLICT' || err.code === 'CONFIRMATION_REQUIRED' || err.code === 'OUTPUT_EXISTS') {
     return 3;
   }
-  if (err.code === 'SECRET_DETECTED' || err.code === 'OUTPUT_PATH_FORBIDDEN' || err.code === 'PAYLOAD_TOO_LARGE' || /integrity|schema|invalid|expired|prohibited|traversal|symlink|size limit/i.test(err.message || '')) {
+  if (err.code === 'SECRET_DETECTED' || err.code === 'OUTPUT_PATH_FORBIDDEN' || err.code === 'PAYLOAD_TOO_LARGE' || err.code === 'ARCHIVE_PATH_FORBIDDEN' || err.code === 'ARCHIVE_INTEGRITY_MISSING' || err.code === 'ARCHIVE_INTEGRITY_INVALID' || err.code === 'ARCHIVE_INTEGRITY_MISMATCH' || err.code === 'ARCHIVE_TYPE_INVALID' || err.code === 'ARCHIVE_PROJECT_MISMATCH' || /integrity|schema|invalid|expired|prohibited|traversal|symlink|size limit/i.test(err.message || '')) {
     return 2;
   }
   return 1;
@@ -594,7 +599,7 @@ async function main() {
       if (!id) throw new Error('projectId is required.');
       const res = core.verifyProject(id);
       out(res, asJson);
-      if (!res.cleanSecrets) process.exitCode = 2;
+      if (!res.cleanSecrets || !res.cleanIntegrity) process.exitCode = 2;
       break;
     }
 
@@ -795,6 +800,26 @@ async function main() {
         password: flags.password || null
       });
       out(asJson ? res : `Restored project "${res.project.projectId}" (strategy=${res.strategy}).`, asJson);
+      break;
+    }
+
+    case 'archives': {
+      const id = positionals[1] || null;
+      const list = core.listArchives(id);
+      if (asJson) return out(list, true);
+      if (!list.length) return console.log('No recovery archives found.');
+      for (const a of list) {
+        console.log(`${a.archivedAt} | ${a.archiveType} | ${a.archiveFile} | records=${a.recordCount} | integrity=${a.integrityValid === false ? `FAIL (${a.integrityError || 'invalid'})` : 'VALID'}`);
+      }
+      break;
+    }
+
+    case 'restore-archive': {
+      const file = positionals[1];
+      if (!file) throw new Error('Archive file path or filename is required.');
+      const res = core.restoreArchive(file, { projectId: flags.project || flags.id || null });
+      if (asJson) return out(res, true);
+      console.log(`Restored ${res.restoredCount} record(s) from ${res.archiveType} into project "${res.projectId}" (archive SHA-256 ${res.archiveDigest.slice(0, 12)}${res.alreadyPresent ? ', already present' : ''}).`);
       break;
     }
 
