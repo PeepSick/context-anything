@@ -303,15 +303,16 @@ if (isDirect) {
 ===FILE: __MANIFEST__.json===
 {
   "package.json": "1b7057153e90b73baea0ebfd4f2aaf87dc01adac1b35c94d12db965f20e3d949",
-  "core.mjs": "1dc08e712e94668885d6153ee4f218d5355d77970f77e1a87603aaf79eb3968b",
-  "cli.mjs": "2463d90a9a56f7ba600da49074247aa3962466727054e0228aa8b515b5e77a36",
-  "server.mjs": "105228533040019bbed0caa8c35650339ca8d597a4f7c6077e50b324ca8224e7",
+  "core.mjs": "6d95c2cd3c8f3544207150cd3b092899eed69b43a4ffcd92cc013ed924852607",
+  "cli.mjs": "97c1098aa674c4304a725e725ec4a022e38bf808c543085ec150422fc7d3fc12",
+  "server.mjs": "a2cbaf0fecd8cc2b4df27edd671f443f41c76c2b25fa97f0d00b4706c2a3265e",
   "index.html": "c15cccbb162815ff880c7f80f5337a3ca868727a46840591251ef31d89f840ac",
   "lib/security.mjs": "9cd17f518194ac441a676d2f2d1cfc95690c86dbcb547fc4ef87adde4b8f96ca",
   "lib/lock.mjs": "141891e3d48ac7192c6ef945a97a1deac68c967192151a5ef8ff8d340e9003a9",
   "lib/schema.mjs": "e2d2b8cb2bc34c9e9f4dadc28bfce09f47ad081e18a8c399e8f520339648653c",
   "lib/git.mjs": "27c9e149eca8cbcef0fa8a74df2bfd85999c3ba1926b86f4c5538edf8ec28cbe",
   "lib/compaction.mjs": "fddf71c88f64653c897c73c38f4c071baa0ca9e11cfa4950f9bf15902e516204",
+  "lib/context-metrics.mjs": "e2b162574efb668e0ce463827fca4b1433a0f0af938e6c154766a79b9b078aa7",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
   "README.md": "331fd33e77a4ca5c73e3a37c70af298cb1ec35dc2fb2e09ab8f9bc0425bcb14a",
@@ -438,6 +439,12 @@ import {
   searchProjectContext,
   approxTokens
 } from './lib/compaction.mjs';
+import {
+  measureContextTransfer,
+  measureProjectTransfer,
+  formatContextMetricsLine,
+  withContextMetrics
+} from './lib/context-metrics.mjs';
 
 export {
   getDataDir,
@@ -468,7 +475,11 @@ export {
   formatMarkdownResume,
   formatCompactPrompt,
   searchProjectContext,
-  approxTokens
+  approxTokens,
+  measureContextTransfer,
+  measureProjectTransfer,
+  formatContextMetricsLine,
+  withContextMetrics
 };
 
 export const DATA_DIR = getDataDir();
@@ -1515,6 +1526,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { performance } from 'node:perf_hooks';
 import * as core from './core.mjs';
 import * as platforms from './lib/platforms.mjs';
 import { readFileBounded, MAX_JSON_BYTES } from './lib/security.mjs';
@@ -1569,6 +1581,16 @@ function out(data, asJson) {
   }
 }
 
+function elapsedMs(startedAt) {
+  return Math.max(0, Math.round((performance.now() - startedAt) * 100) / 100);
+}
+
+function printMetrics(metrics, label) {
+  const line = core.formatContextMetricsLine(metrics, label);
+  core.assertNoSecrets(line, 'cli-context-metrics');
+  console.log(line);
+}
+
 function printHelp() {
   console.log(`Context Anything CLI v${PKG.version}
 
@@ -1585,6 +1607,7 @@ Commands:
   checkpoint <projectId> --agent <name>  Create a SHA-256 verified checkpoint (--label, --protect)
   decision   <projectId> --summary ...   Record a technical decision (--selected, --rationale, --critical, --pin)
   resume     <projectId> [--format markdown|prompt|json] [--max-chars N] [--out file]
+  compact    <projectId> [--max-chars N] [--out file] [--json]
   reconcile  <projectId> [--json]        Run accurate Git preflight (branch, commit, same-commit worktree)
   history    <projectId> [--json]        Show checkpoint history
   search     <projectId> <query>         Search objectives, steps, decisions, and checkpoints
@@ -1592,7 +1615,7 @@ Commands:
   verify     <projectId> [--json]        Verify stored project schema, checkpoint chain, and secrets
   export     <projectId> [--format json|markdown|prompt] [--full] [--max-chars N] [--out file]
   import     <file.json> [--dry-run] [--strategy reject|new-project|merge|replace] [--confirm]
-  handoff    <projectId> --to <platform> [--out file]
+  handoff    <projectId> --to <platform> [--out file] [--json]
   recover    <projectId> [--checkpoint id] Inspect latest valid checkpoint without resetting Git
   relocate   <projectId> --repo <path>   Relocate project repository path across computers
   approve-repo <projectId>               Approve an imported local repoPath for automatic Git inspection
@@ -1954,6 +1977,8 @@ async function main() {
     case 'checkpoint': {
       const id = positionals[1];
       if (!id) throw new Error('projectId is required.');
+      const before = core.loadProject(id);
+      const startedAt = performance.now();
       const cp = core.createCheckpoint(id, {
         sourceAgent: flags.agent || 'cli',
         kind: flags.kind || 'manual',
@@ -1965,7 +1990,48 @@ async function main() {
         testResult: flags.test || '',
         expectedRevision: flags.revision !== undefined ? Number(flags.revision) : null
       });
-      out(asJson ? cp : `Checkpoint saved: ${cp.checkpointId} (${cp.integrity.digest.slice(0, 12)})`, asJson);
+      const metrics = core.measureProjectTransfer({
+        project: before,
+        optimizedText: JSON.stringify(cp, null, 2),
+        label: 'checkpoint',
+        processingTimeMs: elapsedMs(startedAt)
+      });
+      if (asJson) {
+        out(core.withContextMetrics(cp, metrics), true);
+      } else {
+        out(`Checkpoint saved: ${cp.checkpointId} (${cp.integrity.digest.slice(0, 12)})`, false);
+        printMetrics(metrics, 'checkpoint');
+      }
+      break;
+    }
+
+    case 'compact': {
+      const id = positionals[1];
+      if (!id) throw new Error('projectId is required.');
+      const maxChars = flags['max-chars'] ? Number(flags['max-chars']) : undefined;
+      const project = core.loadProject(id);
+      const rec = core.reconcileProject(id);
+      const startedAt = performance.now();
+      const text = core.formatCompactPrompt(project, rec, { maxChars });
+      const metrics = core.measureProjectTransfer({
+        project,
+        optimizedText: text,
+        label: 'compact',
+        processingTimeMs: elapsedMs(startedAt)
+      });
+      if (flags.out) {
+        core.atomicWriteFile(path.resolve(String(flags.out)), text + '\n', 0o600);
+        if (asJson) out(core.withContextMetrics({ outFile: String(flags.out), preflight: rec.status }, metrics), true);
+        else {
+          console.log(`Compacted context written: ${flags.out} [Preflight: ${rec.status}]`);
+          printMetrics(metrics, 'compact');
+        }
+      } else if (asJson) {
+        out(core.withContextMetrics({ content: text, preflight: rec.status }, metrics), true);
+      } else {
+        console.log(text);
+        printMetrics(metrics, 'compact');
+      }
       break;
     }
 
@@ -2066,22 +2132,54 @@ async function main() {
         packageType: includeCheckpoints ? 'full-backup' : 'handoff'
       });
 
+      const startedAt = performance.now();
       let text;
+      let metrics = null;
+      let metricsLabel = null;
       if (format === 'json') {
         const obj = cmd === 'resume' ? { reconciliation: rec, package: pkg } : pkg;
         text = JSON.stringify(obj, null, 2);
         core.assertNoSecrets(text, 'json-export');
+        if (cmd === 'resume') {
+          const m = core.measureProjectTransfer({
+            project,
+            optimizedText: text,
+            label: 'json',
+            processingTimeMs: elapsedMs(startedAt)
+          });
+          metrics = m;
+          metricsLabel = 'json';
+          const withMetrics = core.withContextMetrics(obj, m);
+          text = JSON.stringify(withMetrics, null, 2);
+          core.assertNoSecrets(text, 'json-export');
+        }
       } else if (format === 'prompt') {
         text = core.formatCompactPrompt(project, rec, { maxChars });
+        metrics = core.measureProjectTransfer({
+          project,
+          optimizedText: text,
+          label: 'compact',
+          processingTimeMs: elapsedMs(startedAt)
+        });
+        metricsLabel = 'compact';
       } else {
         text = core.formatMarkdownResume(project, rec, { maxChars });
+        metrics = core.measureProjectTransfer({
+          project,
+          optimizedText: text,
+          label: 'handoff',
+          processingTimeMs: elapsedMs(startedAt)
+        });
+        metricsLabel = 'handoff';
       }
 
       if (flags.out) {
         core.atomicWriteFile(path.resolve(String(flags.out)), text + '\n', 0o600);
         console.log(`Written to: ${flags.out}`);
+        if (metrics && format !== 'json') printMetrics(metrics, metricsLabel);
       } else {
         console.log(text);
+        if (metrics && format !== 'json') printMetrics(metrics, metricsLabel);
       }
       break;
     }
@@ -2116,14 +2214,26 @@ async function main() {
       if (!id) throw new Error('Usage: handoff <projectId> --to <platform>');
       const project = core.loadProject(id);
       const rec = core.reconcileProject(id);
+      const startedAt = performance.now();
       const md = core.formatMarkdownResume(project, rec, {
         maxChars: flags['max-chars'] ? Number(flags['max-chars']) : undefined
       });
+      const metrics = core.measureProjectTransfer({
+        project,
+        optimizedText: md,
+        label: 'handoff',
+        processingTimeMs: elapsedMs(startedAt)
+      });
       const outFile = flags.out || '.usb-context-resume.md';
       core.atomicWriteFile(path.resolve(outFile), md + '\n', 0o600);
-      console.log(`Handoff file ready (${target}): ${outFile} [Preflight: ${rec.status}]`);
-      if (target === 'aider') {
-        console.log(`Run: aider --read ${outFile}`);
+      if (asJson) {
+        out(core.withContextMetrics({ target, outFile, preflight: rec.status }, metrics), true);
+      } else {
+        console.log(`Handoff file ready (${target}): ${outFile} [Preflight: ${rec.status}]`);
+        printMetrics(metrics, 'handoff');
+        if (target === 'aider') {
+          console.log(`Run: aider --read ${outFile}`);
+        }
       }
       break;
     }
@@ -2310,6 +2420,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { performance } from 'node:perf_hooks';
 import * as core from './core.mjs';
 import * as platforms from './lib/platforms.mjs';
 import { readFileBounded, MAX_JSON_BYTES } from './lib/security.mjs';
@@ -2541,6 +2652,10 @@ export const MCP_TOOLS = [
   }
 ];
 
+function elapsedMsServer(startedAt) {
+  return Math.max(0, Math.round((performance.now() - startedAt) * 100) / 100);
+}
+
 const WRITE_TOOLS = new Set([
   'usb_context_checkpoint',
   'usb_context_record_decision',
@@ -2663,7 +2778,9 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
       case 'usb_context_checkpoint': {
         const id = assertProjectAccess(args.projectId);
         dirtyDuringSession = true;
-        return core.createCheckpoint(id, {
+        const before = core.loadProject(id);
+        const startedAt = performance.now();
+        const cp = core.createCheckpoint(id, {
           sourceAgent: args.sourceAgent,
           summary: args.summary || '',
           completedStep: args.completedStep || '',
@@ -2673,6 +2790,13 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
           isProtected: Boolean(args.protect),
           expectedRevision: args.expectedRevision ?? null
         });
+        const metrics = core.measureProjectTransfer({
+          project: before,
+          optimizedText: JSON.stringify(cp, null, 2),
+          label: 'checkpoint',
+          processingTimeMs: elapsedMsServer(startedAt)
+        });
+        return core.withContextMetrics(cp, metrics);
       }
 
       case 'usb_context_record_decision': {
@@ -2724,15 +2848,38 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
         const project = core.loadProject(id);
         const rec = core.reconcileProject(id);
         const fmt = args.format || 'markdown';
+        const startedAt = performance.now();
         if (fmt === 'json') {
           const outObj = { reconciliation: rec, package: core.buildUniversalPackage(project) };
-          core.assertNoSecrets(outObj, 'mcp-resume-json');
-          return outObj;
+          const text = JSON.stringify(outObj, null, 2);
+          const metrics = core.measureProjectTransfer({
+            project,
+            optimizedText: text,
+            label: 'json',
+            processingTimeMs: elapsedMsServer(startedAt)
+          });
+          const withMetrics = core.withContextMetrics(outObj, metrics);
+          core.assertNoSecrets(withMetrics, 'mcp-resume-json');
+          return withMetrics;
         }
         if (fmt === 'prompt') {
-          return core.formatCompactPrompt(project, rec, { maxChars: args.maxChars });
+          const content = core.formatCompactPrompt(project, rec, { maxChars: args.maxChars });
+          const metrics = core.measureProjectTransfer({
+            project,
+            optimizedText: content,
+            label: 'compact',
+            processingTimeMs: elapsedMsServer(startedAt)
+          });
+          return core.withContextMetrics({ format: 'prompt', content }, metrics);
         }
-        return core.formatMarkdownResume(project, rec, { maxChars: args.maxChars });
+        const content = core.formatMarkdownResume(project, rec, { maxChars: args.maxChars });
+        const metrics = core.measureProjectTransfer({
+          project,
+          optimizedText: content,
+          label: 'handoff',
+          processingTimeMs: elapsedMsServer(startedAt)
+        });
+        return core.withContextMetrics({ format: 'markdown', content }, metrics);
       }
 
       case 'usb_context_reconcile': {
@@ -2764,18 +2911,40 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
         const id = assertProjectAccess(args.projectId);
         const project = core.loadProject(id);
         const rec = core.reconcileProject(id);
+        const startedAt = performance.now();
         const pkg = core.buildUniversalPackage(project, {
           includeCheckpoints: Boolean(args.includeCheckpoints),
           packageType: args.includeCheckpoints ? 'full-backup' : 'handoff'
         });
         if (args.format === 'markdown') {
-          return core.formatMarkdownResume(project, rec, { maxChars: args.maxChars });
+          const content = core.formatMarkdownResume(project, rec, { maxChars: args.maxChars });
+          const metrics = core.measureProjectTransfer({
+            project,
+            optimizedText: content,
+            label: 'handoff',
+            processingTimeMs: elapsedMsServer(startedAt)
+          });
+          return core.withContextMetrics({ format: 'markdown', content }, metrics);
         }
         if (args.format === 'prompt') {
-          return core.formatCompactPrompt(project, rec, { maxChars: args.maxChars });
+          const content = core.formatCompactPrompt(project, rec, { maxChars: args.maxChars });
+          const metrics = core.measureProjectTransfer({
+            project,
+            optimizedText: content,
+            label: 'compact',
+            processingTimeMs: elapsedMsServer(startedAt)
+          });
+          return core.withContextMetrics({ format: 'prompt', content }, metrics);
         }
         core.assertNoSecrets(pkg, 'mcp-export-json');
-        return pkg;
+        const text = JSON.stringify(pkg, null, 2);
+        const metrics = core.measureProjectTransfer({
+          project,
+          optimizedText: text,
+          label: 'json',
+          processingTimeMs: elapsedMsServer(startedAt)
+        });
+        return core.withContextMetrics({ format: 'json', package: pkg }, metrics);
       }
 
       default:
@@ -3239,7 +3408,16 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
         if (!action && req.method === 'GET') {
           const project = core.loadProject(projectId);
           core.assertNoSecrets(project, 'http-project-get');
-          return sendJson(res, 200, { project, reconciliation: core.reconcileProject(projectId) });
+          const rec = core.reconcileProject(projectId);
+          const startedAt = performance.now();
+          const preview = core.formatMarkdownResume(project, rec);
+          const metrics = core.measureProjectTransfer({
+            project,
+            optimizedText: preview,
+            label: 'handoff',
+            processingTimeMs: elapsedMsServer(startedAt)
+          });
+          return sendJson(res, 200, core.withContextMetrics({ project, reconciliation: rec }, metrics));
         }
         if (!action && req.method === 'PUT') {
           const body = await readJsonBody(req);
@@ -3254,12 +3432,20 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
         }
         if (action === 'checkpoint' && req.method === 'POST') {
           const body = await readJsonBody(req);
+          const before = core.loadProject(projectId);
+          const startedAt = performance.now();
           const cp = core.createCheckpoint(projectId, body);
-          return sendJson(res, 201, {
+          const metrics = core.measureProjectTransfer({
+            project: before,
+            optimizedText: JSON.stringify(cp, null, 2),
+            label: 'checkpoint',
+            processingTimeMs: elapsedMsServer(startedAt)
+          });
+          return sendJson(res, 201, core.withContextMetrics({
             checkpoint: cp,
             project: core.loadProject(projectId),
             reconciliation: core.reconcileProject(projectId)
-          });
+          }, metrics));
         }
         if (action === 'decision' && req.method === 'POST') {
           const body = await readJsonBody(req);
@@ -3282,13 +3468,35 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
           if (!['json', 'markdown', 'prompt'].includes(format)) {
             return sendJson(res, 400, { error: 'Invalid export format.' });
           }
-          const output = executor.executeMcpTool('usb_context_export', {
-            projectId,
-            format,
-            includeCheckpoints,
-            ...(maxChars ? { maxChars } : {})
-          });
-          return sendJson(res, 200, { format, includeCheckpoints, output });
+          const project = core.loadProject(projectId);
+          const rec = core.reconcileProject(projectId);
+          const startedAt = performance.now();
+          let output;
+          let metrics;
+          if (format === 'json') {
+            output = core.buildUniversalPackage(project, {
+              includeCheckpoints,
+              packageType: includeCheckpoints ? 'full-backup' : 'handoff'
+            });
+            core.assertNoSecrets(output, 'http-export-json');
+            metrics = core.measureProjectTransfer({
+              project,
+              optimizedText: JSON.stringify(output, null, 2),
+              label: 'json',
+              processingTimeMs: elapsedMsServer(startedAt)
+            });
+          } else {
+            output = format === 'prompt'
+              ? core.formatCompactPrompt(project, rec, { maxChars })
+              : core.formatMarkdownResume(project, rec, { maxChars });
+            metrics = core.measureProjectTransfer({
+              project,
+              optimizedText: output,
+              label: format === 'prompt' ? 'compact' : 'handoff',
+              processingTimeMs: elapsedMsServer(startedAt)
+            });
+          }
+          return sendJson(res, 200, core.withContextMetrics({ format, includeCheckpoints, output }, metrics));
         }
         if (action === 'recover' && req.method === 'GET') {
           const cpId = url.searchParams.get('checkpointId') || null;
@@ -6842,6 +7050,123 @@ export function searchProjectContext(project, query) {
 
   assertNoSecrets(matches, 'search-results');
   return { query, count: matches.length, matches };
+}
+
+===FILE: lib/context-metrics.mjs===
+//
+// Real-Time Context Transfer Metrics (zero runtime dependencies, local-first).
+//
+// Token counts reuse the existing compaction budget estimator (approxTokens =
+// ceil(charCount / 4)) because no model tokenizer is bundled. The output is
+// therefore explicitly labelled Estimated; it is never presented as exact or
+// as API-cost savings. Both original and optimized text use the same
+// estimator, with CRLF/CR line endings normalized so Windows and Unix copies
+// of the same logical text estimate the same token count.
+//
+import { approxTokens } from './compaction.mjs';
+
+const ESTIMATION_METHOD = 'ceil(character count / 4) after normalizing CRLF/CR to LF; approxTokens from lib/compaction.mjs; no model tokenizer is bundled (zero-dependency, offline)';
+
+function normalizeLineEndings(text) {
+  return String(text ?? '').replace(/\r\n?/g, '\n');
+}
+
+function byteLength(text) {
+  return Buffer.byteLength(String(text ?? ''), 'utf8');
+}
+
+function round(value, digits = 2) {
+  const factor = 10 ** digits;
+  return Math.round((Number(value) || 0) * factor) / factor;
+}
+
+function formatInteger(value) {
+  const n = Math.trunc(Number(value) || 0);
+  const sign = n < 0 ? '-' : '';
+  return sign + String(Math.abs(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+function formatKb(value) {
+  return `${round(value, 1).toFixed(1)} KB`;
+}
+
+//
+// Measure a context transfer using the same estimated tokenizer for both sides.
+// tokensSaved/reductionPercentage may be negative and are never clamped.
+//
+export function measureContextTransfer({
+  originalText = '',
+  optimizedText = '',
+  label = 'optimized',
+  processingTimeMs = 0,
+  targetModel = 'model-agnostic'
+} = {}) {
+  const original = String(originalText ?? '');
+  const optimized = String(optimizedText ?? '');
+  const originalNormalized = normalizeLineEndings(original);
+  const optimizedNormalized = normalizeLineEndings(optimized);
+  const originalContextTokens = approxTokens(originalNormalized.length);
+  const optimizedContextTokens = approxTokens(optimizedNormalized.length);
+  const tokensSaved = originalContextTokens - optimizedContextTokens;
+  const reductionPercentage = originalContextTokens === 0
+    ? 0
+    : round((tokensSaved / originalContextTokens) * 100, 1);
+  const originalBytes = byteLength(original);
+  const optimizedBytes = byteLength(optimized);
+  return {
+    transferType: String(label || 'optimized'),
+    originalContextTokens,
+    optimizedContextTokens,
+    tokensSaved,
+    reductionPercentage,
+    originalContextSizeKb: round(originalBytes / 1024, 2),
+    optimizedContextSizeKb: round(optimizedBytes / 1024, 2),
+    processingTimeMs: round(Math.max(0, Number(processingTimeMs) || 0), 2),
+    tokenizer: 'approxTokens (ceil(chars / 4), CRLF normalized)',
+    targetModel: String(targetModel || 'model-agnostic'),
+    measurementType: 'Estimated',
+    measurementMethod: ESTIMATION_METHOD
+  };
+}
+
+//
+// Measure a project context transfer: original = the full stored project
+// context serialized as pretty JSON; optimized = the exact text being handed
+// off/compacted/checkpointed. processingTimeMs is measured by the caller around
+// the actual optimization/formatting work.
+//
+export function measureProjectTransfer({
+  project,
+  optimizedText,
+  label = 'handoff',
+  processingTimeMs = 0,
+  targetModel = 'model-agnostic'
+} = {}) {
+  const originalText = JSON.stringify(project ?? {}, null, 2);
+  return measureContextTransfer({
+    originalText,
+    optimizedText,
+    label,
+    processingTimeMs,
+    targetModel
+  });
+}
+
+// Single human-readable line shown by CLI (all required metrics included).
+export function formatContextMetricsLine(metrics, label = null) {
+  const m = metrics || {};
+  const orig = formatInteger(m.originalContextTokens);
+  const opt = formatInteger(m.optimizedContextTokens);
+  const saved = formatInteger(m.tokensSaved);
+  const pct = Number(m.reductionPercentage) || 0;
+  const pctLabel = pct > 0 ? `-${Math.abs(pct)}%` : pct < 0 ? `+${Math.abs(pct)}%` : '0%';
+  const transferLabel = label || m.transferType || 'optimized';
+  return `Context: ~${orig} tokens → ${transferLabel} ~${opt} tokens (${pctLabel}) | Saved: ~${saved} tokens | Size: ${formatKb(m.originalContextSizeKb)} → ${formatKb(m.optimizedContextSizeKb)} | Time: ${round(m.processingTimeMs, 2)} ms | ${m.measurementType || 'Estimated'} | Tokenizer: ${m.tokenizer || 'approxTokens'} | Target model: ${m.targetModel || 'model-agnostic'}`;
+}
+
+// Merge metrics as a nested field and as top-level JSON fields for clients.
+export function withContextMetrics(result, metrics) {
+  return { ...(result || {}), ...metrics, contextMetrics: metrics };
 }
 
 ===FILE: lib/platforms.mjs===

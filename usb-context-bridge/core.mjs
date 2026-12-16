@@ -48,6 +48,12 @@ import {
   searchProjectContext,
   approxTokens
 } from './lib/compaction.mjs';
+import {
+  measureContextTransfer,
+  measureProjectTransfer,
+  formatContextMetricsLine,
+  withContextMetrics
+} from './lib/context-metrics.mjs';
 
 export {
   getDataDir,
@@ -78,7 +84,11 @@ export {
   formatMarkdownResume,
   formatCompactPrompt,
   searchProjectContext,
-  approxTokens
+  approxTokens,
+  measureContextTransfer,
+  measureProjectTransfer,
+  formatContextMetricsLine,
+  withContextMetrics
 };
 
 export const DATA_DIR = getDataDir();

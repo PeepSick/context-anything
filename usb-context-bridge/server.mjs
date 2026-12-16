@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { performance } from 'node:perf_hooks';
 import * as core from './core.mjs';
 import * as platforms from './lib/platforms.mjs';
 import { readFileBounded, MAX_JSON_BYTES } from './lib/security.mjs';
@@ -236,6 +237,10 @@ export const MCP_TOOLS = [
   }
 ];
 
+function elapsedMsServer(startedAt) {
+  return Math.max(0, Math.round((performance.now() - startedAt) * 100) / 100);
+}
+
 const WRITE_TOOLS = new Set([
   'usb_context_checkpoint',
   'usb_context_record_decision',
@@ -358,7 +363,9 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
       case 'usb_context_checkpoint': {
         const id = assertProjectAccess(args.projectId);
         dirtyDuringSession = true;
-        return core.createCheckpoint(id, {
+        const before = core.loadProject(id);
+        const startedAt = performance.now();
+        const cp = core.createCheckpoint(id, {
           sourceAgent: args.sourceAgent,
           summary: args.summary || '',
           completedStep: args.completedStep || '',
@@ -368,6 +375,13 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
           isProtected: Boolean(args.protect),
           expectedRevision: args.expectedRevision ?? null
         });
+        const metrics = core.measureProjectTransfer({
+          project: before,
+          optimizedText: JSON.stringify(cp, null, 2),
+          label: 'checkpoint',
+          processingTimeMs: elapsedMsServer(startedAt)
+        });
+        return core.withContextMetrics(cp, metrics);
       }
 
       case 'usb_context_record_decision': {
@@ -419,15 +433,38 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
         const project = core.loadProject(id);
         const rec = core.reconcileProject(id);
         const fmt = args.format || 'markdown';
+        const startedAt = performance.now();
         if (fmt === 'json') {
           const outObj = { reconciliation: rec, package: core.buildUniversalPackage(project) };
-          core.assertNoSecrets(outObj, 'mcp-resume-json');
-          return outObj;
+          const text = JSON.stringify(outObj, null, 2);
+          const metrics = core.measureProjectTransfer({
+            project,
+            optimizedText: text,
+            label: 'json',
+            processingTimeMs: elapsedMsServer(startedAt)
+          });
+          const withMetrics = core.withContextMetrics(outObj, metrics);
+          core.assertNoSecrets(withMetrics, 'mcp-resume-json');
+          return withMetrics;
         }
         if (fmt === 'prompt') {
-          return core.formatCompactPrompt(project, rec, { maxChars: args.maxChars });
+          const content = core.formatCompactPrompt(project, rec, { maxChars: args.maxChars });
+          const metrics = core.measureProjectTransfer({
+            project,
+            optimizedText: content,
+            label: 'compact',
+            processingTimeMs: elapsedMsServer(startedAt)
+          });
+          return core.withContextMetrics({ format: 'prompt', content }, metrics);
         }
-        return core.formatMarkdownResume(project, rec, { maxChars: args.maxChars });
+        const content = core.formatMarkdownResume(project, rec, { maxChars: args.maxChars });
+        const metrics = core.measureProjectTransfer({
+          project,
+          optimizedText: content,
+          label: 'handoff',
+          processingTimeMs: elapsedMsServer(startedAt)
+        });
+        return core.withContextMetrics({ format: 'markdown', content }, metrics);
       }
 
       case 'usb_context_reconcile': {
@@ -459,18 +496,40 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
         const id = assertProjectAccess(args.projectId);
         const project = core.loadProject(id);
         const rec = core.reconcileProject(id);
+        const startedAt = performance.now();
         const pkg = core.buildUniversalPackage(project, {
           includeCheckpoints: Boolean(args.includeCheckpoints),
           packageType: args.includeCheckpoints ? 'full-backup' : 'handoff'
         });
         if (args.format === 'markdown') {
-          return core.formatMarkdownResume(project, rec, { maxChars: args.maxChars });
+          const content = core.formatMarkdownResume(project, rec, { maxChars: args.maxChars });
+          const metrics = core.measureProjectTransfer({
+            project,
+            optimizedText: content,
+            label: 'handoff',
+            processingTimeMs: elapsedMsServer(startedAt)
+          });
+          return core.withContextMetrics({ format: 'markdown', content }, metrics);
         }
         if (args.format === 'prompt') {
-          return core.formatCompactPrompt(project, rec, { maxChars: args.maxChars });
+          const content = core.formatCompactPrompt(project, rec, { maxChars: args.maxChars });
+          const metrics = core.measureProjectTransfer({
+            project,
+            optimizedText: content,
+            label: 'compact',
+            processingTimeMs: elapsedMsServer(startedAt)
+          });
+          return core.withContextMetrics({ format: 'prompt', content }, metrics);
         }
         core.assertNoSecrets(pkg, 'mcp-export-json');
-        return pkg;
+        const text = JSON.stringify(pkg, null, 2);
+        const metrics = core.measureProjectTransfer({
+          project,
+          optimizedText: text,
+          label: 'json',
+          processingTimeMs: elapsedMsServer(startedAt)
+        });
+        return core.withContextMetrics({ format: 'json', package: pkg }, metrics);
       }
 
       default:
@@ -934,7 +993,16 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
         if (!action && req.method === 'GET') {
           const project = core.loadProject(projectId);
           core.assertNoSecrets(project, 'http-project-get');
-          return sendJson(res, 200, { project, reconciliation: core.reconcileProject(projectId) });
+          const rec = core.reconcileProject(projectId);
+          const startedAt = performance.now();
+          const preview = core.formatMarkdownResume(project, rec);
+          const metrics = core.measureProjectTransfer({
+            project,
+            optimizedText: preview,
+            label: 'handoff',
+            processingTimeMs: elapsedMsServer(startedAt)
+          });
+          return sendJson(res, 200, core.withContextMetrics({ project, reconciliation: rec }, metrics));
         }
         if (!action && req.method === 'PUT') {
           const body = await readJsonBody(req);
@@ -949,12 +1017,20 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
         }
         if (action === 'checkpoint' && req.method === 'POST') {
           const body = await readJsonBody(req);
+          const before = core.loadProject(projectId);
+          const startedAt = performance.now();
           const cp = core.createCheckpoint(projectId, body);
-          return sendJson(res, 201, {
+          const metrics = core.measureProjectTransfer({
+            project: before,
+            optimizedText: JSON.stringify(cp, null, 2),
+            label: 'checkpoint',
+            processingTimeMs: elapsedMsServer(startedAt)
+          });
+          return sendJson(res, 201, core.withContextMetrics({
             checkpoint: cp,
             project: core.loadProject(projectId),
             reconciliation: core.reconcileProject(projectId)
-          });
+          }, metrics));
         }
         if (action === 'decision' && req.method === 'POST') {
           const body = await readJsonBody(req);
@@ -977,13 +1053,35 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
           if (!['json', 'markdown', 'prompt'].includes(format)) {
             return sendJson(res, 400, { error: 'Invalid export format.' });
           }
-          const output = executor.executeMcpTool('usb_context_export', {
-            projectId,
-            format,
-            includeCheckpoints,
-            ...(maxChars ? { maxChars } : {})
-          });
-          return sendJson(res, 200, { format, includeCheckpoints, output });
+          const project = core.loadProject(projectId);
+          const rec = core.reconcileProject(projectId);
+          const startedAt = performance.now();
+          let output;
+          let metrics;
+          if (format === 'json') {
+            output = core.buildUniversalPackage(project, {
+              includeCheckpoints,
+              packageType: includeCheckpoints ? 'full-backup' : 'handoff'
+            });
+            core.assertNoSecrets(output, 'http-export-json');
+            metrics = core.measureProjectTransfer({
+              project,
+              optimizedText: JSON.stringify(output, null, 2),
+              label: 'json',
+              processingTimeMs: elapsedMsServer(startedAt)
+            });
+          } else {
+            output = format === 'prompt'
+              ? core.formatCompactPrompt(project, rec, { maxChars })
+              : core.formatMarkdownResume(project, rec, { maxChars });
+            metrics = core.measureProjectTransfer({
+              project,
+              optimizedText: output,
+              label: format === 'prompt' ? 'compact' : 'handoff',
+              processingTimeMs: elapsedMsServer(startedAt)
+            });
+          }
+          return sendJson(res, 200, core.withContextMetrics({ format, includeCheckpoints, output }, metrics));
         }
         if (action === 'recover' && req.method === 'GET') {
           const cpId = url.searchParams.get('checkpointId') || null;

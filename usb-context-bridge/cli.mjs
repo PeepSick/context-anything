@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import { performance } from 'node:perf_hooks';
 import * as core from './core.mjs';
 import * as platforms from './lib/platforms.mjs';
 import { readFileBounded, MAX_JSON_BYTES } from './lib/security.mjs';
@@ -57,6 +58,16 @@ function out(data, asJson) {
   }
 }
 
+function elapsedMs(startedAt) {
+  return Math.max(0, Math.round((performance.now() - startedAt) * 100) / 100);
+}
+
+function printMetrics(metrics, label) {
+  const line = core.formatContextMetricsLine(metrics, label);
+  core.assertNoSecrets(line, 'cli-context-metrics');
+  console.log(line);
+}
+
 function printHelp() {
   console.log(`Context Anything CLI v${PKG.version}
 
@@ -73,6 +84,7 @@ Commands:
   checkpoint <projectId> --agent <name>  Create a SHA-256 verified checkpoint (--label, --protect)
   decision   <projectId> --summary ...   Record a technical decision (--selected, --rationale, --critical, --pin)
   resume     <projectId> [--format markdown|prompt|json] [--max-chars N] [--out file]
+  compact    <projectId> [--max-chars N] [--out file] [--json]
   reconcile  <projectId> [--json]        Run accurate Git preflight (branch, commit, same-commit worktree)
   history    <projectId> [--json]        Show checkpoint history
   search     <projectId> <query>         Search objectives, steps, decisions, and checkpoints
@@ -80,7 +92,7 @@ Commands:
   verify     <projectId> [--json]        Verify stored project schema, checkpoint chain, and secrets
   export     <projectId> [--format json|markdown|prompt] [--full] [--max-chars N] [--out file]
   import     <file.json> [--dry-run] [--strategy reject|new-project|merge|replace] [--confirm]
-  handoff    <projectId> --to <platform> [--out file]
+  handoff    <projectId> --to <platform> [--out file] [--json]
   recover    <projectId> [--checkpoint id] Inspect latest valid checkpoint without resetting Git
   relocate   <projectId> --repo <path>   Relocate project repository path across computers
   approve-repo <projectId>               Approve an imported local repoPath for automatic Git inspection
@@ -442,6 +454,8 @@ async function main() {
     case 'checkpoint': {
       const id = positionals[1];
       if (!id) throw new Error('projectId is required.');
+      const before = core.loadProject(id);
+      const startedAt = performance.now();
       const cp = core.createCheckpoint(id, {
         sourceAgent: flags.agent || 'cli',
         kind: flags.kind || 'manual',
@@ -453,7 +467,48 @@ async function main() {
         testResult: flags.test || '',
         expectedRevision: flags.revision !== undefined ? Number(flags.revision) : null
       });
-      out(asJson ? cp : `Checkpoint saved: ${cp.checkpointId} (${cp.integrity.digest.slice(0, 12)})`, asJson);
+      const metrics = core.measureProjectTransfer({
+        project: before,
+        optimizedText: JSON.stringify(cp, null, 2),
+        label: 'checkpoint',
+        processingTimeMs: elapsedMs(startedAt)
+      });
+      if (asJson) {
+        out(core.withContextMetrics(cp, metrics), true);
+      } else {
+        out(`Checkpoint saved: ${cp.checkpointId} (${cp.integrity.digest.slice(0, 12)})`, false);
+        printMetrics(metrics, 'checkpoint');
+      }
+      break;
+    }
+
+    case 'compact': {
+      const id = positionals[1];
+      if (!id) throw new Error('projectId is required.');
+      const maxChars = flags['max-chars'] ? Number(flags['max-chars']) : undefined;
+      const project = core.loadProject(id);
+      const rec = core.reconcileProject(id);
+      const startedAt = performance.now();
+      const text = core.formatCompactPrompt(project, rec, { maxChars });
+      const metrics = core.measureProjectTransfer({
+        project,
+        optimizedText: text,
+        label: 'compact',
+        processingTimeMs: elapsedMs(startedAt)
+      });
+      if (flags.out) {
+        core.atomicWriteFile(path.resolve(String(flags.out)), text + '\n', 0o600);
+        if (asJson) out(core.withContextMetrics({ outFile: String(flags.out), preflight: rec.status }, metrics), true);
+        else {
+          console.log(`Compacted context written: ${flags.out} [Preflight: ${rec.status}]`);
+          printMetrics(metrics, 'compact');
+        }
+      } else if (asJson) {
+        out(core.withContextMetrics({ content: text, preflight: rec.status }, metrics), true);
+      } else {
+        console.log(text);
+        printMetrics(metrics, 'compact');
+      }
       break;
     }
 
@@ -554,22 +609,54 @@ async function main() {
         packageType: includeCheckpoints ? 'full-backup' : 'handoff'
       });
 
+      const startedAt = performance.now();
       let text;
+      let metrics = null;
+      let metricsLabel = null;
       if (format === 'json') {
         const obj = cmd === 'resume' ? { reconciliation: rec, package: pkg } : pkg;
         text = JSON.stringify(obj, null, 2);
         core.assertNoSecrets(text, 'json-export');
+        if (cmd === 'resume') {
+          const m = core.measureProjectTransfer({
+            project,
+            optimizedText: text,
+            label: 'json',
+            processingTimeMs: elapsedMs(startedAt)
+          });
+          metrics = m;
+          metricsLabel = 'json';
+          const withMetrics = core.withContextMetrics(obj, m);
+          text = JSON.stringify(withMetrics, null, 2);
+          core.assertNoSecrets(text, 'json-export');
+        }
       } else if (format === 'prompt') {
         text = core.formatCompactPrompt(project, rec, { maxChars });
+        metrics = core.measureProjectTransfer({
+          project,
+          optimizedText: text,
+          label: 'compact',
+          processingTimeMs: elapsedMs(startedAt)
+        });
+        metricsLabel = 'compact';
       } else {
         text = core.formatMarkdownResume(project, rec, { maxChars });
+        metrics = core.measureProjectTransfer({
+          project,
+          optimizedText: text,
+          label: 'handoff',
+          processingTimeMs: elapsedMs(startedAt)
+        });
+        metricsLabel = 'handoff';
       }
 
       if (flags.out) {
         core.atomicWriteFile(path.resolve(String(flags.out)), text + '\n', 0o600);
         console.log(`Written to: ${flags.out}`);
+        if (metrics && format !== 'json') printMetrics(metrics, metricsLabel);
       } else {
         console.log(text);
+        if (metrics && format !== 'json') printMetrics(metrics, metricsLabel);
       }
       break;
     }
@@ -604,14 +691,26 @@ async function main() {
       if (!id) throw new Error('Usage: handoff <projectId> --to <platform>');
       const project = core.loadProject(id);
       const rec = core.reconcileProject(id);
+      const startedAt = performance.now();
       const md = core.formatMarkdownResume(project, rec, {
         maxChars: flags['max-chars'] ? Number(flags['max-chars']) : undefined
       });
+      const metrics = core.measureProjectTransfer({
+        project,
+        optimizedText: md,
+        label: 'handoff',
+        processingTimeMs: elapsedMs(startedAt)
+      });
       const outFile = flags.out || '.usb-context-resume.md';
       core.atomicWriteFile(path.resolve(outFile), md + '\n', 0o600);
-      console.log(`Handoff file ready (${target}): ${outFile} [Preflight: ${rec.status}]`);
-      if (target === 'aider') {
-        console.log(`Run: aider --read ${outFile}`);
+      if (asJson) {
+        out(core.withContextMetrics({ target, outFile, preflight: rec.status }, metrics), true);
+      } else {
+        console.log(`Handoff file ready (${target}): ${outFile} [Preflight: ${rec.status}]`);
+        printMetrics(metrics, 'handoff');
+        if (target === 'aider') {
+          console.log(`Run: aider --read ${outFile}`);
+        }
       }
       break;
     }

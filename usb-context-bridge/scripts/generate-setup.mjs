@@ -19,6 +19,7 @@ const BUNDLE_FILES = [
   'lib/schema.mjs',
   'lib/git.mjs',
   'lib/compaction.mjs',
+  'lib/context-metrics.mjs',
   'lib/platforms.mjs',
   'LICENSE',
   'README.md',
