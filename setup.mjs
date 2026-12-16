@@ -311,7 +311,7 @@ if (isDirect) {
   "lib/lock.mjs": "141891e3d48ac7192c6ef945a97a1deac68c967192151a5ef8ff8d340e9003a9",
   "lib/schema.mjs": "1223735d159a80b3f5a1a27f8f5f68a39c56ba81fcbead533b442f86e3e0c1d5",
   "lib/git.mjs": "27c9e149eca8cbcef0fa8a74df2bfd85999c3ba1926b86f4c5538edf8ec28cbe",
-  "lib/compaction.mjs": "48b363f9edd8bf87d0b2872dc8331519f34628f831ba9476149fa47b27a70486",
+  "lib/compaction.mjs": "99fc1f36054766b026c10030131d993c77cb5b28036686e03744e9d829a59d9b",
   "lib/context-metrics.mjs": "b39775fd480ff936a54bddf19df1c6daf7184302261982743418124fd5490ca5",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
@@ -7302,17 +7302,13 @@ function truncateInline(value, maxLen = 240) {
   return text.length > maxLen ? `${text.slice(0, maxLen - 3)}...` : text;
 }
 
-function retrievalInstruction(projectId) {
-  return `usb_context_get (MCP) or context-anything status ${projectId} --json (CLI)`;
-}
-
-function buildDecisionManifestEntry(decision, projectId) {
+function buildDecisionManifestEntry(decision) {
   return {
     id: String(decision.id || ''),
     kind: 'decision',
-    title: truncateInline(decision.summary, 240),
-    relevance: 'non-critical decision omitted for character budget; priority: normal (critical/pinned decisions always included in context)',
-    retrieval: retrievalInstruction(projectId)
+    title: truncateInline(decision.summary, 72),
+    relevance: 'normal:budget',
+    retrieval: 'usb_context_get+cli'
   };
 }
 
@@ -7365,9 +7361,9 @@ function buildDetailCandidates(project) {
     manifestEntry: {
       id: def.id,
       kind: def.kind,
-      title: truncateInline(def.title, 240),
-      relevance: 'historical detail omitted for character budget; priority: low (protected context and critical/pinned decisions always included in context)',
-      retrieval: retrievalInstruction(project.projectId)
+      title: truncateInline(def.title, 72),
+      relevance: 'low:budget',
+      retrieval: 'usb_context_get+cli'
     }
   }));
 }
@@ -7380,10 +7376,15 @@ function buildContextManifestObject(project, { budget, omittedDecisionEntries, o
     projectId,
     budgetChars: budget,
     protectedIncluded: true,
-    protectedPolicy: 'critical, pinned, and protected context is always included in context; never retrieval-only',
+    protectedPolicy: 'critical/pinned/protected always included; never retrieval-only',
     retrieval: {
       mcp: 'usb_context_get',
-      cli: `context-anything status ${projectId} --json`
+      cli: `context-anything status ${projectId} --json`,
+      entry: 'usb_context_get+cli'
+    },
+    relevancePolicy: {
+      'normal:budget': 'non-critical decision omitted for character budget; priority normal',
+      'low:budget': 'historical detail omitted for character budget; priority low'
     },
     skipped: [
       ...omittedDecisionEntries.map((entry) => entry.manifestEntry),

@@ -246,17 +246,13 @@ function truncateInline(value, maxLen = 240) {
   return text.length > maxLen ? `${text.slice(0, maxLen - 3)}...` : text;
 }
 
-function retrievalInstruction(projectId) {
-  return `usb_context_get (MCP) or context-anything status ${projectId} --json (CLI)`;
-}
-
-function buildDecisionManifestEntry(decision, projectId) {
+function buildDecisionManifestEntry(decision) {
   return {
     id: String(decision.id || ''),
     kind: 'decision',
-    title: truncateInline(decision.summary, 240),
-    relevance: 'non-critical decision omitted for character budget; priority: normal (critical/pinned decisions always included in context)',
-    retrieval: retrievalInstruction(projectId)
+    title: truncateInline(decision.summary, 72),
+    relevance: 'normal:budget',
+    retrieval: 'usb_context_get+cli'
   };
 }
 
@@ -309,9 +305,9 @@ function buildDetailCandidates(project) {
     manifestEntry: {
       id: def.id,
       kind: def.kind,
-      title: truncateInline(def.title, 240),
-      relevance: 'historical detail omitted for character budget; priority: low (protected context and critical/pinned decisions always included in context)',
-      retrieval: retrievalInstruction(project.projectId)
+      title: truncateInline(def.title, 72),
+      relevance: 'low:budget',
+      retrieval: 'usb_context_get+cli'
     }
   }));
 }
@@ -324,10 +320,15 @@ function buildContextManifestObject(project, { budget, omittedDecisionEntries, o
     projectId,
     budgetChars: budget,
     protectedIncluded: true,
-    protectedPolicy: 'critical, pinned, and protected context is always included in context; never retrieval-only',
+    protectedPolicy: 'critical/pinned/protected always included; never retrieval-only',
     retrieval: {
       mcp: 'usb_context_get',
-      cli: `context-anything status ${projectId} --json`
+      cli: `context-anything status ${projectId} --json`,
+      entry: 'usb_context_get+cli'
+    },
+    relevancePolicy: {
+      'normal:budget': 'non-critical decision omitted for character budget; priority normal',
+      'low:budget': 'historical detail omitted for character budget; priority low'
     },
     skipped: [
       ...omittedDecisionEntries.map((entry) => entry.manifestEntry),

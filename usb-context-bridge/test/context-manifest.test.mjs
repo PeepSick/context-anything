@@ -62,7 +62,7 @@ test('context manifest: skipped records carry id, title, relevance, and MCP+CLI 
     });
     for (let i = 0; i < 10; i += 1) {
       core.recordDecision('manifest-app', {
-        summary: i === 4
+        summary: i === 0
           ? 'Output format contract: redactions=<n> and token= query key'
           : `Routine topic ${i}: preference summary`,
         selectedApproach: `Chosen approach ${i} ${'a'.repeat(420)}`,
@@ -97,13 +97,15 @@ test('context manifest: skipped records carry id, title, relevance, and MCP+CLI 
     assert.ok(manifest.skipped.some((entry) => entry.kind === 'detail'), 'manifest must list skipped historical details');
     assert.ok(manifest.skipped.length >= 5, `expected several skipped records, got ${manifest.skipped.length}`);
 
+    assert.equal(manifest.retrieval.mcp, 'usb_context_get');
+    assert.ok(manifest.retrieval.cli.includes('context-anything status manifest-app --json'));
+    assert.match(manifest.relevancePolicy['normal:budget'], /omitted for character budget.*priority normal/i);
+    assert.match(manifest.relevancePolicy['low:budget'], /omitted for character budget.*priority low/i);
     for (const entry of manifest.skipped) {
       assert.ok(entry.id, 'skipped entry needs an id');
-      assert.ok(entry.title && entry.title.length > 0, `skipped entry ${entry.id} needs a topic/title`);
-      assert.match(entry.relevance, /omitted.*budget/i);
-      assert.match(entry.relevance, /priority/i);
-      assert.ok(entry.retrieval.includes('usb_context_get'), `entry ${entry.id} needs MCP retrieval instruction`);
-      assert.ok(entry.retrieval.includes('context-anything status manifest-app --json'), `entry ${entry.id} needs CLI retrieval instruction`);
+      assert.ok(entry.title && entry.title.length > 0 && entry.title.length <= 72, `skipped entry ${entry.id} needs a compact topic/title`);
+      assert.ok(['normal:budget', 'low:budget'].includes(entry.relevance), `entry ${entry.id} relevance code`);
+      assert.ok(entry.retrieval === 'usb_context_get+cli', `entry ${entry.id} needs MCP+CLI retrieval reference`);
     }
     assert.ok(manifest.skipped.some((entry) => entry.kind === 'decision' && entry.title.includes('redactions=<n>')));
     assert.ok(!manifest.skipped.some((entry) => entry.id === 'DEC-001' || entry.title.includes('PROTECTED_CRITICAL_DECISION')), 'critical decisions must never be retrieval-only');
@@ -151,6 +153,8 @@ test('context manifest: skipped records carry id, title, relevance, and MCP+CLI 
     assert.ok(Array.isArray(parsed.manifest.skipped));
     for (const entry of parsed.manifest.skipped) {
       assert.ok(entry.id && entry.title && entry.relevance && entry.retrieval);
+      assert.ok(['normal:budget', 'low:budget'].includes(entry.relevance));
+      assert.equal(entry.retrieval, 'usb_context_get+cli');
     }
     assert.ok(parsed.package.checkpoints.some((cp) => cp.checkpointId === protectedCp.checkpointId));
   } finally {
