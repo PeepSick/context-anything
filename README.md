@@ -2,9 +2,13 @@
 
 <img src="docs/logo.png" alt="Context Anything logo" width="560" />
 
-# Context Anything
+# Context Anything Free — Switch Anything. Continue Everything.
 
-### Switch agents. Keep context. Keep building.
+- Context handoff between agents.
+- Project memory and checkpoints.
+- Local, offline, open source.
+- CLI and MCP integration.
+- Basic context compaction.
 
 **Your project doesn't start over when your AI session ends.**
 
@@ -52,7 +56,7 @@ node cli.mjs resume my-app --format prompt --max-chars 12000
 
 ## Quick start
 
-Requires **Node.js 20+** and **Git** for repository-aware checkpoints. No database, Docker, external API key or paid AI subscription is required.
+Requires **Node.js 20+** and **Git** for repository-aware checkpoints. No database, Docker or external API key is required.
 
 ### Option A — Run from source
 
@@ -148,13 +152,9 @@ node cli.mjs token
 
 The HTTP interface is designed for loopback access with pairing/authentication safeguards. Do not expose its port to the public internet.
 
-## Context compacting and token efficiency
+## Context compacting
 
-**Available in the open-source core:** deterministic, size-bounded continuation prompts that prioritize active tasks, key decisions, blockers, safety constraints and relevant work state.
-
-**Under development / not included in this release:** model-specific token accounting, measured API cost savings, Smart/Ultra optimization, advanced savings dashboards and the proposed **$5/month Pro** subscription. These are roadmap items, not purchasable or production-verified features today.
-
-A shorter prompt is not automatically a lower bill or a larger provider quota. We will publish reproducible measurements before making token-savings claims.
+Context Anything includes basic context compaction: deterministic, size-bounded continuation prompts that prioritize active tasks, key decisions, blockers, safety constraints and relevant work state. `--max-chars` is a character limit, not a measured token budget.
 
 ## Local-first, by default
 

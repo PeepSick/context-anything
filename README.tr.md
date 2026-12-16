@@ -2,9 +2,13 @@
 
 <img src="docs/logo.png" alt="Context Anything logosu" width="560" />
 
-# Context Anything
+# Context Anything Free — Switch Anything. Continue Everything.
 
-### Ajanı değiştir. Bağlamı koru. Üretmeye devam et.
+- Ajanlar arası bağlam taşıma.
+- Proje hafızası ve checkpoint.
+- Yerel, çevrimdışı, açık kaynak.
+- CLI ve MCP entegrasyonu.
+- Temel context sıkıştırma.
 
 **AI oturumun bittiğinde projen sıfırdan başlamaz.**
 
@@ -52,7 +56,7 @@ node cli.mjs resume my-app --format prompt --max-chars 12000
 
 ## Hızlı başlangıç
 
-**Node.js 20+** ve depo farkındalıklı kontrol noktaları için **Git** gerekir. Veritabanı, Docker, harici API anahtarı veya ücretli AI aboneliği gerekmez.
+**Node.js 20+** ve depo farkındalıklı kontrol noktaları için **Git** gerekir. Veritabanı, Docker veya harici API anahtarı gerekmez.
 
 ### Seçenek A — Kaynaktan çalıştır
 
@@ -148,13 +152,9 @@ node cli.mjs token
 
 HTTP arayüzü döngü geri dönüşü erişimi ve eşleştirme/kimlik doğrulama korumaları için tasarlanmıştır. Portunu herkese açık internete açmayın.
 
-## Bağlam sıkıştırma ve token verimliliği
+## Bağlam sıkıştırma
 
-**Açık kaynak çekirdekte mevcut:** aktif görevleri, temel kararları, engelleri, güvenlik kısıtlarını ve ilgili çalışma durumunu önceliklendiren deterministik, boyutu sınırlı devam istemleri.
-
-**Geliştirme aşamasında / bu sürüme dahil değil:** modele özgü token muhasebesi, ölçülmüş API maliyet tasarrufu, Smart/Ultra optimizasyonu, gelişmiş tasarruf panelleri ve önerilen **$5/ay Pro** aboneliği. Bunlar yol haritası maddeleridir; bugün satın alınabilir veya üretimde doğrulanmış özellikler değildir.
-
-Daha kısa bir istem otomatik olarak daha düşük fatura veya daha büyük sağlayıcı kotası anlamına gelmez. Token tasarrufu iddiasında bulunmadan önce yeniden üretilebilir ölçümler yayınlayacağız.
+Context Anything temel bağlam sıkıştırmayı içerir: aktif görevleri, temel kararları, engelleri, güvenlik kısıtlarını ve ilgili çalışma durumunu önceliklendiren deterministik, boyutu sınırlı devam istemleri. `--max-chars` ölçülmüş token bütçesi değil, karakter sınırıdır.
 
 ## Varsayılan olarak yerel öncelikli
 

@@ -202,15 +202,29 @@ export default function App() {
           <div>
             <div className="mb-6 inline-flex flex-wrap items-center gap-2 rounded-full border border-sky-400/25 bg-sky-400/[0.08] px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-sky-300">
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]" />
-              Universal · Local-first · For AI agents
+              Free · Local-first · For AI agents
             </div>
-            <h1 className="text-4xl font-bold leading-[1.04] tracking-[-0.04em] text-white sm:text-5xl lg:text-[3.75rem]">
-              Switch agents.
-              <span className="block">Save tokens.</span>
+            <h1 className="text-4xl font-bold leading-[1.06] tracking-[-0.04em] text-white sm:text-5xl lg:text-[3.15rem]">
+              Context Anything Free{' '}
               <span className="mt-1 block bg-gradient-to-r from-sky-300 via-cyan-200 to-indigo-300 bg-clip-text text-transparent">
-                Keep building.
-              </span>
+                — Switch Anything.
+              </span>{' '}
+              <span className="block">Continue Everything.</span>
             </h1>
+            <ul className="mt-6 grid gap-2.5 text-sm leading-relaxed text-slate-200 sm:text-base">
+              {[
+                'Context handoff between agents.',
+                'Project memory and checkpoints.',
+                'Local, offline, open source.',
+                'CLI and MCP integration.',
+                'Basic context compaction.',
+              ].map((item) => (
+                <li key={item} className="flex items-start gap-2.5">
+                  <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
             <p className="mt-6 max-w-xl text-base leading-relaxed text-slate-300 sm:text-lg">
               Your context belongs to you. Move between AI agents, resume unfinished work and reduce
               unnecessary context consumption.
@@ -218,9 +232,6 @@ export default function App() {
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-slate-400 sm:text-base">
               Carry tasks, technical decisions, and verified Git checkpoints across Claude Code, Codex,
               Cursor, Gemini CLI, and any other agent.
-            </p>
-            <p className="mt-4 text-xs font-semibold uppercase tracking-[0.18em] text-sky-300">
-              Switch Anything. Continue Everything.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <a
@@ -239,20 +250,6 @@ export default function App() {
                 View source on GitHub
                 <ArrowUpRight className="h-4 w-4" />
               </a>
-            </div>
-            <div className="mt-6">
-              <span className="inline-flex items-center gap-2 rounded-full border border-indigo-400/25 bg-indigo-400/[0.08] px-3 py-1.5 text-xs font-medium text-indigo-200">
-                <span className="h-1.5 w-1.5 rounded-full bg-indigo-300" />
-                Pro: smart token optimization, coming soon
-              </span>
-            </div>
-            <div className="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate-400">
-              {['Zero runtime dependencies', 'No account or cloud required', 'MIT licensed'].map((item) => (
-                <span key={item} className="inline-flex items-center gap-1.5">
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  {item}
-                </span>
-              ))}
             </div>
           </div>
 
