@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import * as core from './core.mjs';
 import * as platforms from './lib/platforms.mjs';
-import { readFileBounded, MAX_JSON_BYTES } from './lib/security.mjs';
+import { readFileBounded, MAX_JSON_BYTES, writeGuardedOutput } from './lib/security.mjs';
 import { cleanupAbandonedTempFiles, acquireNamedLock, releaseNamedLock, readLockOwner } from './lib/lock.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -63,9 +63,7 @@ function elapsedMs(startedAt) {
 }
 
 function writeUserOutput(outArg, content, force = false) {
-  const target = core.assertOutputPathAllowed(outArg, { force });
-  core.atomicWriteFile(target, content, 0o600);
-  return target;
+  return writeGuardedOutput(outArg, content, { force, mode: 0o600 });
 }
 
 function printMetrics(metrics, label) {
@@ -104,7 +102,8 @@ Commands:
   approve-repo <projectId>               Approve an imported local repoPath for automatic Git inspection
   watch      <projectId> [--interval 60] Optional lightweight watcher for Git/task changes
   backup     <projectId> [--out file] [--password pass] [--force]
-  restore    <backupFile> [--strategy ...] [--confirm] [--password pass] (archives are hash-verified and restored too)
+  restore    <backupFile> [--strategy ...] [--confirm] [--password pass] [--allow-unsigned]
+                                         Restore archive/backup; unsigned legacy requires --allow-unsigned (UNVERIFIED + audit)
   archives   [projectId] [--json]        List sealed recovery archives and hash verification status
   restore-archive <archiveFile> [--project id] [--json]
                                          Verify archive hash and restore records (pre-restore backup first)
@@ -128,7 +127,7 @@ function exitCodeForError(err) {
   if (err.code === 'PROJECT_EXISTS' || err.code === 'IMPORT_CONFLICT' || err.code === 'REVISION_CONFLICT' || err.code === 'MERGE_CONFLICT' || err.code === 'CONFIRMATION_REQUIRED' || err.code === 'OUTPUT_EXISTS') {
     return 3;
   }
-  if (err.code === 'SECRET_DETECTED' || err.code === 'OUTPUT_PATH_FORBIDDEN' || err.code === 'PAYLOAD_TOO_LARGE' || err.code === 'ARCHIVE_PATH_FORBIDDEN' || err.code === 'ARCHIVE_INTEGRITY_MISSING' || err.code === 'ARCHIVE_INTEGRITY_INVALID' || err.code === 'ARCHIVE_INTEGRITY_MISMATCH' || err.code === 'ARCHIVE_TYPE_INVALID' || err.code === 'ARCHIVE_PROJECT_MISMATCH' || /integrity|schema|invalid|expired|prohibited|traversal|symlink|size limit/i.test(err.message || '')) {
+  if (err.code === 'SECRET_DETECTED' || err.code === 'OUTPUT_PATH_FORBIDDEN' || err.code === 'PAYLOAD_TOO_LARGE' || err.code === 'ARCHIVE_PATH_FORBIDDEN' || err.code === 'ARCHIVE_INTEGRITY_MISSING' || err.code === 'ARCHIVE_INTEGRITY_INVALID' || err.code === 'ARCHIVE_INTEGRITY_MISMATCH' || err.code === 'ARCHIVE_TYPE_INVALID' || err.code === 'ARCHIVE_PROJECT_MISMATCH' || err.code === 'UNSIGNED_PACKAGE_REFUSED' || /integrity|schema|invalid|expired|prohibited|traversal|symlink|size limit/i.test(err.message || '')) {
     return 2;
   }
   return 1;
@@ -797,9 +796,18 @@ async function main() {
         strategy: flags.strategy || 'reject',
         confirm: Boolean(flags.confirm),
         newProjectId: flags.id || null,
-        password: flags.password || null
+        password: flags.password || null,
+        allowUnsigned: Boolean(flags['allow-unsigned'])
       });
-      out(asJson ? res : `Restored project "${res.project.projectId}" (strategy=${res.strategy}).`, asJson);
+      if (res.unsignedAccepted) {
+        console.error(`WARNING: ${res.warning || 'Unsigned or legacy backup accepted with --allow-unsigned; provenance is UNVERIFIED.'}`);
+      }
+      if (asJson) {
+        out(res, true);
+      } else {
+        const warning = res.unsignedAccepted ? ` WARNING: unsigned legacy backup accepted (UNVERIFIED provenance; audit=${path.basename(res.auditFile || '')}).` : '';
+        console.log(`Restored project "${res.project.projectId}" (strategy=${res.strategy}).${warning}`);
+      }
       break;
     }
 

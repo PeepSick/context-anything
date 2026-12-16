@@ -381,9 +381,11 @@ test('fidelity: retention-trimmed records are archived hash-sealed, restorable b
     // 1) archives CLI lists sealed, hash-verified archives whose records are exactly the trimmed checkpoints
     const listRes = h.run(['archives', id, '--json']);
     assert.equal(listRes.status, 0, listRes.stderr);
-    const listed = JSON.parse(listRes.stdout);
-    assert.ok(Array.isArray(listed) && listed.length >= 1, 'expected at least one recovery archive');
-    assert.ok(listed.every((a) => a.integrityValid === true), 'every archive must report integrityValid=true');
+    const allListed = JSON.parse(listRes.stdout);
+    assert.ok(Array.isArray(allListed) && allListed.length >= 1, 'expected at least one recovery archive');
+    assert.ok(allListed.every((a) => a.integrityValid === true), 'every backup/archive must report integrityValid=true');
+    const listed = allListed.filter((a) => a.archiveType === 'checkpoint-archive');
+    assert.ok(listed.length >= 1, 'expected checkpoint recovery archives');
     assert.equal(listed.reduce((sum, a) => sum + a.recordCount, 0), trimmed.length, 'archive record count must equal trimmed checkpoint count');
     const archivedRecords = [];
     for (const a of listed) {

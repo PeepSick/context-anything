@@ -15,6 +15,7 @@ import {
   atomicWriteJson,
   atomicWriteFile,
   assertOutputPathAllowed,
+  writeGuardedOutput,
   sha256Canonical,
   sha256Text,
   scanForSecrets,
@@ -71,6 +72,7 @@ export {
   atomicWriteJson,
   atomicWriteFile,
   assertOutputPathAllowed,
+  writeGuardedOutput,
   sha256Canonical,
   sha256Text,
   scanForSecrets,
@@ -101,12 +103,20 @@ export const DATA_DIR = getDataDir();
 export const PROJECTS_DIR = getPaths().projectsDir;
 
 function sealProjectRecord(project) {
-  const { integrity: _ignoredIntegrity, ...rest } = project;
-  return {
+  const { integrity: _ignoredIntegrity, coreIntegrity: _ignoredCoreIntegrity, ...rest } = project;
+  const { checkpoints: _ignoredCheckpoints, ...coreBody } = rest;
+  const withCoreIntegrity = {
     ...rest,
+    coreIntegrity: {
+      algorithm: 'sha256-canonical-v1',
+      digest: sha256Canonical(coreBody)
+    }
+  };
+  return {
+    ...withCoreIntegrity,
     integrity: {
       algorithm: 'sha256-canonical-v1',
-      digest: sha256Canonical(rest)
+      digest: sha256Canonical(withCoreIntegrity)
     }
   };
 }
@@ -123,6 +133,9 @@ function loadProjectRawUnsafe(projectId) {
 }
 
 function quarantineCorruptedCheckpoints(projectId, raw) {
+  // B1: never bypass project integrity for non-checkpoint fields. Quarantine is
+  // allowed only when the separate non-checkpoint coreIntegrity digest matches.
+  if (!raw || !raw.coreIntegrity) return null;
   const rawCheckpoints = Array.isArray(raw.checkpoints) ? raw.checkpoints : [];
   const validCheckpoints = [];
   const quarantined = [];
@@ -774,20 +787,93 @@ function resolveArchiveFile(archiveFile) {
   return candidate;
 }
 
-function readAndVerifyArchive(archiveFile, { expectedProjectId = null } = {}) {
-  const resolved = resolveArchiveFile(archiveFile);
+function isUniversalPackageRecord(value) {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value) && typeof value.packageId === 'string' && Array.isArray(value.scope));
+}
+
+function isRawProjectRecordValue(value) {
+  return Boolean(
+    value && typeof value === 'object' && !Array.isArray(value) &&
+    typeof value.projectId === 'string' && value.schemaVersion !== undefined &&
+    value.taskState && Array.isArray(value.decisions) && Array.isArray(value.checkpoints) &&
+    typeof value.packageId !== 'string'
+  );
+}
+
+function backupReasonFromName(name) {
+  if (name.endsWith('.pre-revoke.raw.json')) return 'pre-revoke';
+  if (name.endsWith('.pre-migration.raw.json')) return 'pre-migration';
+  if (name.endsWith('.pre-integrity-seal.raw.json')) return 'pre-integrity-seal';
+  if (name.endsWith('.pre-checkpoint-quarantine.raw.json')) return 'pre-checkpoint-quarantine';
+  if (name.endsWith('.backup.json')) return 'full-backup';
+  return 'backup';
+}
+
+function inspectBackupFile(resolved, { expectedProjectId = null } = {}) {
   const raw = readFileBounded(resolved, MAX_JSON_BYTES);
   const parsed = safeJsonParse(raw);
-  verifyArchiveEnvelope(parsed);
-  validateProjectId(parsed.projectId);
-  if (expectedProjectId && parsed.projectId !== expectedProjectId) {
-    const err = new Error(`Archive belongs to project "${parsed.projectId}", not "${expectedProjectId}".`);
-    err.code = 'ARCHIVE_PROJECT_MISMATCH';
-    throw err;
+  if (isArchiveEnvelope(parsed)) {
+    verifyArchiveEnvelope(parsed);
+    validateProjectId(parsed.projectId);
+    if (expectedProjectId && parsed.projectId !== expectedProjectId) {
+      const err = new Error(`Archive belongs to project "${parsed.projectId}", not "${expectedProjectId}".`);
+      err.code = 'ARCHIVE_PROJECT_MISMATCH';
+      throw err;
+    }
+    archiveRecords(parsed);
+    assertNoSecrets(parsed, 'archive-read');
+    return {
+      kind: 'archive', archive: parsed, parsed, archiveFile: resolved,
+      archiveType: parsed.archiveType, projectId: parsed.projectId,
+      archiveDigest: parsed.integrity.digest, digest: parsed.integrity.digest
+    };
   }
-  archiveRecords(parsed);
-  assertNoSecrets(parsed, 'archive-read');
-  return { archive: parsed, archiveFile: resolved, archiveDigest: parsed.integrity.digest };
+  if (isUniversalPackageRecord(parsed)) {
+    let verified;
+    try {
+      verified = validateUniversalPackage(parsed, { allowLegacyUnsigned: false });
+    } catch (err) {
+      if (!parsed.integrity) err.code = err.code || 'ARCHIVE_INTEGRITY_MISSING';
+      throw err;
+    }
+    validateProjectId(parsed.projectId);
+    if (expectedProjectId && parsed.projectId !== expectedProjectId) {
+      const err = new Error(`Archive belongs to project "${parsed.projectId}", not "${expectedProjectId}".`);
+      err.code = 'ARCHIVE_PROJECT_MISMATCH';
+      throw err;
+    }
+    assertNoSecrets(verified.package, 'backup-read');
+    return {
+      kind: 'package', parsed, package: verified.package, archiveFile: resolved,
+      archiveType: parsed.packageType === 'full-backup' ? 'full-backup' : 'universal-package',
+      projectId: parsed.projectId, archiveDigest: parsed.integrity?.digest || null,
+      digest: parsed.integrity?.digest || null
+    };
+  }
+  if (isRawProjectRecordValue(parsed)) {
+    validateProjectId(parsed.projectId);
+    if (expectedProjectId && parsed.projectId !== expectedProjectId) {
+      const err = new Error(`Backup belongs to project "${parsed.projectId}", not "${expectedProjectId}".`);
+      err.code = 'ARCHIVE_PROJECT_MISMATCH';
+      throw err;
+    }
+    if (parsed.integrity === undefined) {
+      const err = new Error('Raw backup integrity metadata is missing; refusing to trust an unverifiable backup without explicit legacy recovery.');
+      err.code = 'ARCHIVE_INTEGRITY_MISSING';
+      throw err;
+    }
+    validateProjectRecord(parsed);
+    assertNoSecrets(parsed, 'raw-backup-read');
+    return {
+      kind: 'raw-project', parsed, archiveFile: resolved,
+      archiveType: 'raw-project-backup', projectId: parsed.projectId,
+      archiveDigest: parsed.integrity.digest, digest: parsed.integrity.digest,
+      reason: backupReasonFromName(path.basename(resolved))
+    };
+  }
+  const err = new Error('Not a Context Anything archive or recognized project backup.');
+  err.code = 'ARCHIVE_TYPE_INVALID';
+  throw err;
 }
 
 export function listArchives(projectId = null, { verifyIntegrity = true } = {}) {
@@ -795,52 +881,311 @@ export function listArchives(projectId = null, { verifyIntegrity = true } = {}) 
   const expectedId = projectId ? validateProjectId(projectId) : null;
   const results = [];
   const entries = fs.readdirSync(backupsDir).filter((name) =>
-    Object.values(ARCHIVE_SUFFIXES).some((suffix) => name.endsWith(`.${suffix}`))
+    Object.values(ARCHIVE_SUFFIXES).some((suffix) => name.endsWith(`.${suffix}`)) ||
+    name.endsWith('.backup.json') ||
+    name.endsWith('.raw.json')
   );
   for (const name of entries) {
     if (expectedId && !name.startsWith(`${expectedId}.`)) continue;
     const full = path.join(backupsDir, name);
     try {
       const raw = readFileBounded(full, MAX_JSON_BYTES);
-      const parsed = safeJsonParse(raw);
-      if (!isArchiveEnvelope(parsed)) continue;
-      let integrityValid = null;
-      let integrityError = null;
-      if (verifyIntegrity) {
-        try {
-          verifyArchiveEnvelope(parsed);
-          integrityValid = true;
-        } catch (err) {
-          integrityValid = false;
-          integrityError = err.code || err.message;
-        }
+      let parsed;
+      try {
+        parsed = safeJsonParse(raw);
+      } catch (parseErr) {
+        if (!expectedId) continue;
+        results.push({
+          archiveFile: name,
+          archiveId: null,
+          archiveType: 'corrupted-backup',
+          archiveVersion: null,
+          projectId: expectedId,
+          archivedAt: fs.statSync(full).mtime.toISOString(),
+          reason: backupReasonFromName(name),
+          recordCount: 0,
+          integrityAlgorithm: null,
+          integrityDigest: null,
+          integrityValid: false,
+          integrityError: parseErr.code || parseErr.message,
+          corrupted: true
+        });
+        continue;
       }
-      const records = archiveRecords(parsed);
+      if (isArchiveEnvelope(parsed)) {
+        let integrityValid = null;
+        let integrityError = null;
+        if (verifyIntegrity) {
+          try {
+            verifyArchiveEnvelope(parsed);
+            integrityValid = true;
+          } catch (err) {
+            integrityValid = false;
+            integrityError = err.code || err.message;
+          }
+        }
+        const records = archiveRecords(parsed);
+        results.push({
+          archiveFile: name,
+          archiveId: parsed.archiveId || null,
+          archiveType: parsed.archiveType,
+          archiveVersion: parsed.archiveVersion,
+          projectId: parsed.projectId,
+          archivedAt: parsed.archivedAt,
+          reason: parsed.reason,
+          recordCount: records.length,
+          integrityAlgorithm: parsed.integrity?.algorithm || null,
+          integrityDigest: parsed.integrity?.digest || null,
+          integrityValid,
+          integrityError
+        });
+        continue;
+      }
+      if (isUniversalPackageRecord(parsed)) {
+        let integrityValid = true;
+        let integrityError = null;
+        if (!parsed.integrity) {
+          integrityValid = false;
+          integrityError = 'ARCHIVE_INTEGRITY_MISSING';
+        } else if (verifyIntegrity) {
+          try {
+            validateUniversalPackage(parsed, { allowLegacyUnsigned: false });
+          } catch (err) {
+            integrityValid = false;
+            integrityError = err.code || err.message;
+          }
+        }
+        if (expectedId && parsed.projectId !== expectedId) continue;
+        results.push({
+          archiveFile: name,
+          archiveId: parsed.packageId || null,
+          archiveType: parsed.packageType === 'full-backup' ? 'full-backup' : 'universal-package',
+          archiveVersion: 1,
+          projectId: parsed.projectId,
+          archivedAt: parsed.createdAt,
+          reason: parsed.sourceAgent || 'backup',
+          recordCount: (Array.isArray(parsed.decisions) ? parsed.decisions.length : 0) +
+            (Array.isArray(parsed.checkpoints) ? parsed.checkpoints.length : 0) +
+            (Array.isArray(parsed.taskHistory) ? parsed.taskHistory.length : 0) +
+            (Array.isArray(parsed.taskState?.verificationEvidence) ? parsed.taskState.verificationEvidence.length : 0),
+          integrityAlgorithm: parsed.integrity?.algorithm || null,
+          integrityDigest: parsed.integrity?.digest || null,
+          integrityValid,
+          integrityError,
+          backupKind: 'package'
+        });
+        continue;
+      }
+      if (isRawProjectRecordValue(parsed)) {
+        let integrityValid = null;
+        let integrityError = null;
+        if (parsed.integrity === undefined) {
+          integrityValid = false;
+          integrityError = 'PROJECT_INTEGRITY_MISSING';
+        } else if (verifyIntegrity) {
+          try {
+            validateProjectRecord(parsed);
+            integrityValid = true;
+          } catch (err) {
+            integrityValid = false;
+            integrityError = err.code || err.message;
+          }
+        }
+        if (expectedId && parsed.projectId !== expectedId) continue;
+        results.push({
+          archiveFile: name,
+          archiveId: null,
+          archiveType: 'raw-project-backup',
+          archiveVersion: 1,
+          projectId: parsed.projectId,
+          archivedAt: parsed.updatedAt || fs.statSync(full).mtime.toISOString(),
+          reason: backupReasonFromName(name),
+          recordCount: (Array.isArray(parsed.decisions) ? parsed.decisions.length : 0) +
+            (Array.isArray(parsed.checkpoints) ? parsed.checkpoints.length : 0) +
+            (Array.isArray(parsed.taskHistory) ? parsed.taskHistory.length : 0) +
+            (Array.isArray(parsed.taskState?.verificationEvidence) ? parsed.taskState.verificationEvidence.length : 0),
+          integrityAlgorithm: parsed.integrity?.algorithm || null,
+          integrityDigest: parsed.integrity?.digest || null,
+          integrityValid,
+          integrityError,
+          backupKind: 'raw-project'
+        });
+        continue;
+      }
+    } catch (err) {
+      if (!expectedId) continue;
       results.push({
         archiveFile: name,
-        archiveId: parsed.archiveId || null,
-        archiveType: parsed.archiveType,
-        archiveVersion: parsed.archiveVersion,
-        projectId: parsed.projectId,
-        archivedAt: parsed.archivedAt,
-        reason: parsed.reason,
-        recordCount: records.length,
-        integrityAlgorithm: parsed.integrity?.algorithm || null,
-        integrityDigest: parsed.integrity?.digest || null,
-        integrityValid,
-        integrityError
+        archiveId: null,
+        archiveType: 'corrupted-backup',
+        archiveVersion: null,
+        projectId: expectedId,
+        archivedAt: fs.existsSync(full) ? fs.statSync(full).mtime.toISOString() : '',
+        reason: backupReasonFromName(name),
+        recordCount: 0,
+        integrityAlgorithm: null,
+        integrityDigest: null,
+        integrityValid: false,
+        integrityError: err.code || err.message,
+        corrupted: true
       });
-    } catch {
-      // Ignore unrelated/malformed backup files when listing
     }
   }
   return results.sort((a, b) => String(b.archivedAt || '').localeCompare(String(a.archivedAt || '')));
 }
 
+function mergeRecordsUnion(primary, secondary, keyFn) {
+  const out = [];
+  const seen = new Set();
+  for (const list of [primary, secondary]) {
+    for (const item of Array.isArray(list) ? list : []) {
+      const key = keyFn(item);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(structuredClone(item));
+    }
+  }
+  return out;
+}
+
+function projectRecordFromPackage(pkg, targetId) {
+  const base = createEmptyProject({
+    projectId: targetId,
+    name: pkg.name || targetId,
+    repoPath: typeof pkg.projectContext?.repoPath === 'string' ? pkg.projectContext.repoPath : '',
+    stack: pkg.projectContext?.stack || '',
+    language: pkg.userContext?.preferredLanguage || 'en'
+  });
+  const record = {
+    ...base,
+    name: pkg.name || targetId,
+    userContext: pkg.userContext && typeof pkg.userContext === 'object' ? { ...base.userContext, ...pkg.userContext } : base.userContext,
+    projectContext: pkg.projectContext && typeof pkg.projectContext === 'object' ? { ...base.projectContext, ...pkg.projectContext } : base.projectContext,
+    taskState: pkg.taskState && typeof pkg.taskState === 'object' ? { ...base.taskState, ...pkg.taskState } : base.taskState,
+    taskHistory: Array.isArray(pkg.taskHistory) ? structuredClone(pkg.taskHistory) : [],
+    decisions: Array.isArray(pkg.decisions) ? structuredClone(pkg.decisions) : [],
+    workingState: pkg.workingState && typeof pkg.workingState === 'object' ? { ...base.workingState, ...pkg.workingState } : base.workingState,
+    checkpoints: Array.isArray(pkg.checkpoints) ? structuredClone(pkg.checkpoints) : [],
+    retentionPolicy: pkg.retentionPolicy && typeof pkg.retentionPolicy === 'object' ? { ...base.retentionPolicy, ...pkg.retentionPolicy } : base.retentionPolicy
+  };
+  return validateProjectRecord(record);
+}
+
+function mergeSnapshotIntoProject(current, snapshot) {
+  const updated = structuredClone(current);
+  if (snapshot.name) updated.name = snapshot.name;
+  if (snapshot.userContext) updated.userContext = structuredClone(snapshot.userContext);
+  if (snapshot.projectContext) updated.projectContext = structuredClone(snapshot.projectContext);
+  if (snapshot.workingState) updated.workingState = structuredClone(snapshot.workingState);
+  if (snapshot.migrationMeta) updated.migrationMeta = structuredClone(snapshot.migrationMeta);
+  if (snapshot.retentionPolicy) updated.retentionPolicy = structuredClone(snapshot.retentionPolicy);
+  if (snapshot.taskState) {
+    const curEvidence = Array.isArray(current.taskState?.verificationEvidence) ? current.taskState.verificationEvidence : [];
+    const snapEvidence = Array.isArray(snapshot.taskState?.verificationEvidence) ? snapshot.taskState.verificationEvidence : [];
+    updated.taskState = { ...structuredClone(current.taskState || {}), ...structuredClone(snapshot.taskState) };
+    updated.taskState.verificationEvidence = mergeRecordsUnion(
+      curEvidence,
+      snapEvidence,
+      (e) => (e && e.id ? `id:${e.id}` : `hash:${sha256Canonical(e)}`)
+    );
+  }
+  updated.decisions = mergeRecordsUnion(current.decisions, snapshot.decisions, (d) => String(d.id || ''));
+  updated.checkpoints = mergeRecordsUnion(current.checkpoints, snapshot.checkpoints, (cp) => String(cp.checkpointId || ''))
+    .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
+  updated.taskHistory = mergeRecordsUnion(current.taskHistory, snapshot.taskHistory, (e) => sha256Canonical(e));
+  return updated;
+}
+
+function restoreSnapshotRecord(projectId, inspection, { projectId: requestedId = null, expectedRevision = null } = {}) {
+  const targetId = validateProjectId(requestedId || inspection.projectId);
+  if (inspection.projectId !== targetId) {
+    const err = new Error(`Backup belongs to project "${inspection.projectId}", not "${targetId}".`);
+    err.code = 'ARCHIVE_PROJECT_MISMATCH';
+    throw err;
+  }
+  const snapshot = inspection.kind === 'raw-project'
+    ? validateProjectRecord(inspection.parsed)
+    : projectRecordFromPackage(inspection.package, targetId);
+  return withProjectLock(targetId, 'restore-backup-snapshot', () => {
+    const targetPath = projectFilePath(targetId);
+    const exists = fs.existsSync(targetPath);
+    if (!exists) {
+      const created = {
+        ...structuredClone(inspection.kind === 'raw-project' ? inspection.parsed : snapshot),
+        projectId: targetId,
+        revision: (snapshot.revision || 1) + 1,
+        updatedAt: new Date().toISOString()
+      };
+      delete created.integrity;
+      delete created.coreIntegrity;
+      const validated = validateProjectRecord(sealProjectRecord(created));
+      assertNoSecrets(validated, 'backup-snapshot-restore');
+      atomicWriteJson(targetPath, validated);
+      return {
+        restored: true,
+        alreadyPresent: false,
+        archiveType: inspection.archiveType,
+        archiveId: inspection.parsed?.archiveId || inspection.parsed?.packageId || null,
+        archiveFile: path.basename(inspection.archiveFile),
+        archiveDigest: inspection.archiveDigest,
+        projectId: targetId,
+        restoredCount: 1,
+        revision: validated.revision,
+        project: validated
+      };
+    }
+    const project = loadProject(targetId);
+    checkRevision(project, expectedRevision);
+    const merged = mergeSnapshotIntoProject(project, snapshot);
+    const normalizedCurrent = { ...project }; delete normalizedCurrent.integrity; delete normalizedCurrent.coreIntegrity;
+    const normalizedMerged = { ...merged }; delete normalizedMerged.integrity; delete normalizedMerged.coreIntegrity;
+    if (sha256Canonical(normalizedCurrent) === sha256Canonical(normalizedMerged)) {
+      return {
+        restored: true,
+        alreadyPresent: true,
+        archiveType: inspection.archiveType,
+        archiveId: inspection.parsed?.archiveId || inspection.parsed?.packageId || null,
+        archiveFile: path.basename(inspection.archiveFile),
+        archiveDigest: inspection.archiveDigest,
+        projectId: targetId,
+        restoredCount: 0,
+        revision: project.revision || 1,
+        project
+      };
+    }
+    const backup = createBackupSnapshot(project, 'pre-archive-restore');
+    merged.revision = (project.revision || 1) + 1;
+    merged.updatedAt = new Date().toISOString();
+    const validated = validateProjectRecord(sealProjectRecord(merged));
+    assertNoSecrets(validated, 'backup-snapshot-restore');
+    atomicWriteJson(targetPath, validated);
+    return {
+      restored: true,
+      alreadyPresent: false,
+      archiveType: inspection.archiveType,
+      archiveId: inspection.parsed?.archiveId || inspection.parsed?.packageId || null,
+      archiveFile: path.basename(inspection.archiveFile),
+      archiveDigest: inspection.archiveDigest,
+      projectId: targetId,
+      restoredCount: 1,
+      backupFile: backup.backupFile,
+      revision: validated.revision,
+      project: validated
+    };
+  });
+}
+
 export function restoreArchive(archiveFile, { projectId = null, expectedRevision = null } = {}) {
   ensureDirs();
+  const resolvedInput = resolveArchiveFile(archiveFile);
   const archiveArgs = projectId ? { expectedProjectId: validateProjectId(projectId) } : {};
-  const { archive, archiveFile: resolved, archiveDigest } = readAndVerifyArchive(archiveFile, archiveArgs);
+  const inspection = inspectBackupFile(resolvedInput, archiveArgs);
+  if (inspection.kind !== 'archive') {
+    return restoreSnapshotRecord(projectId, inspection, { projectId, expectedRevision });
+  }
+  const archive = inspection.parsed;
+  const resolved = inspection.archiveFile;
+  const archiveDigest = inspection.archiveDigest;
   const targetId = validateProjectId(projectId || archive.projectId);
   if (archive.projectId !== targetId) {
     const err = new Error(`Archive belongs to project "${archive.projectId}", not "${targetId}".`);
@@ -1165,16 +1510,173 @@ export function backupProject(projectId, { outFile = null, password = null, reas
   const target = outFile ? assertOutputPathAllowed(outFile, { force }) : defaultPath;
   assertNoSymlinkInChain(target);
 
+  const writeBackup = (data) => {
+    if (outFile) {
+      const serialized = JSON.stringify(data, null, 2) + '\n';
+      if (Buffer.byteLength(serialized, 'utf8') > MAX_JSON_BYTES) {
+        const err = new Error(`Refusing to write backup: JSON size limit is ${MAX_JSON_BYTES} bytes (5 MB).`);
+        err.code = 'PAYLOAD_TOO_LARGE';
+        throw err;
+      }
+      writeGuardedOutput(target, serialized, { force, mode: 0o600 });
+    } else {
+      atomicWriteJson(target, data);
+    }
+  };
   if (password) {
     const encrypted = encryptPortableBackup(fullPkg, password);
-    atomicWriteJson(target, encrypted);
+    writeBackup(encrypted);
     return { backupFile: target, encrypted: true, digest: fullPkg.integrity.digest };
   }
-  atomicWriteJson(target, fullPkg);
+  writeBackup(fullPkg);
   return { backupFile: target, encrypted: false, digest: fullPkg.integrity.digest };
 }
 
-export function restoreBackup(backupPath, { strategy = 'reject', confirm = false, newProjectId = null, password = null } = {}) {
+function writeUnsignedRestoreAudit({ resolved, rawText, strategy, targetProjectId }) {
+  const { backupsDir } = ensureDirs();
+  const ts = new Date().toISOString().replace(/[:.]/g, '-');
+  const auditFile = safePathWithin(backupsDir, `unsigned-restore.${ts}.${crypto.randomBytes(3).toString('hex')}.json`);
+  atomicWriteJson(auditFile, {
+    migrationType: 'unsigned-restore',
+    restoredAt: new Date().toISOString(),
+    sourceFile: path.basename(resolved),
+    sourceSha256: sha256Text(rawText),
+    strategy,
+    targetProjectId: String(targetProjectId || 'unknown'),
+    provenance: 'UNVERIFIED',
+    warning: 'Unsigned or legacy backup accepted only with --allow-unsigned; provenance is UNVERIFIED.'
+  });
+  return auditFile;
+}
+
+function markUnsignedRecovery(targetId, audit) {
+  return withProjectLock(targetId, 'mark-unsigned-recovery', () => {
+    const project = loadProject(targetId);
+    const existingMeta = project.migrationMeta && typeof project.migrationMeta === 'object' && !Array.isArray(project.migrationMeta)
+      ? project.migrationMeta
+      : {};
+    const updated = {
+      ...project,
+      userContext: { ...project.userContext, provenance: 'UNVERIFIED' },
+      workingState: { ...project.workingState, verificationStatus: 'UNVERIFIED', lastTestStatus: project.workingState?.lastTestResult ? 'UNVERIFIED' : project.workingState?.lastTestStatus || 'UNVERIFIED' },
+      migrationMeta: {
+        ...existingMeta,
+        unsignedRecovery: {
+          restoredAt: new Date().toISOString(),
+          sourceFile: path.basename(audit.sourceFile),
+          sourceSha256: audit.sourceSha256,
+          provenance: 'UNVERIFIED',
+          warning: audit.warning
+        }
+      },
+      revision: (project.revision || 1) + 1,
+      updatedAt: new Date().toISOString()
+    };
+    const validated = validateProjectRecord(sealProjectRecord(updated));
+    assertNoSecrets(validated, 'unsigned-recovery');
+    atomicWriteJson(projectFilePath(targetId), validated);
+    return validated;
+  });
+}
+
+function restoreRawProjectRecord(parsed, rawText, resolved, { strategy, confirm, newProjectId, allowUnsigned }) {
+  let record;
+  let unsigned = false;
+  if (parsed.integrity !== undefined) {
+    record = validateProjectRecord(parsed);
+  } else {
+    if (!allowUnsigned) {
+      const err = new Error('Refusing unsigned/integrity-less backup by default. Use --allow-unsigned for explicit legacy recovery; provenance will be UNVERIFIED.');
+      err.code = 'UNSIGNED_PACKAGE_REFUSED';
+      throw err;
+    }
+    unsigned = true;
+    record = isLegacyProject(parsed)
+      ? migrateProjectRecord(parsed)
+      : validateProjectRecord(parsed);
+  }
+  if (!['reject', 'new-project', 'replace', 'merge'].includes(strategy)) {
+    throw new Error(`Invalid import strategy "${strategy}". Use: reject, new-project, merge, replace.`);
+  }
+  const targetId = validateProjectId(newProjectId || record.projectId);
+  const audit = unsigned
+    ? { sourceFile: path.basename(resolved), sourceSha256: sha256Text(rawText), warning: 'Unsigned or legacy backup accepted only with --allow-unsigned; provenance is UNVERIFIED.' }
+    : null;
+  let auditFile = null;
+  if (unsigned) {
+    auditFile = writeUnsignedRestoreAudit({ resolved, rawText, strategy, targetProjectId: targetId });
+  }
+  return withProjectLock(targetId, 'restore-raw', () => {
+    const targetPath = projectFilePath(targetId);
+    const exists = fs.existsSync(targetPath);
+    if (exists && strategy === 'reject') {
+      const err = new Error(`Import conflict: project "${targetId}" already exists. Use --strategy new-project, merge, or replace --confirm.`);
+      err.code = 'IMPORT_CONFLICT';
+      throw err;
+    }
+    if (exists && strategy === 'replace' && !confirm) {
+      const err = new Error(`Replace strategy requires explicit confirmation (--confirm) for existing project "${targetId}".`);
+      err.code = 'CONFIRMATION_REQUIRED';
+      throw err;
+    }
+    let finalRecord;
+    if (exists) {
+      const existing = loadProject(targetId);
+      if (strategy === 'merge') {
+        finalRecord = mergeProjects(existing, record);
+      } else {
+        const replacement = {
+          ...structuredClone(record),
+          projectId: targetId,
+          revision: (existing.revision || 1) + 1,
+          updatedAt: new Date().toISOString()
+        };
+        delete replacement.integrity;
+        delete replacement.coreIntegrity;
+        finalRecord = validateProjectRecord(sealProjectRecord(replacement));
+      }
+    } else if (!unsigned && record.integrity && record.projectId === targetId) {
+      // Exact restoration of an integrity-sealed raw record: preserve original metadata,
+      // revision, updatedAt and both integrity digests byte-for-byte in meaning.
+      finalRecord = validateProjectRecord(record);
+    } else {
+      const fresh = {
+        ...structuredClone(record),
+        projectId: targetId,
+        revision: (record.revision || 1) + 1,
+        updatedAt: new Date().toISOString()
+      };
+      delete fresh.integrity;
+      delete fresh.coreIntegrity;
+      finalRecord = validateProjectRecord(sealProjectRecord(fresh));
+    }
+    if (exists) {
+      const existingForBackup = loadProject(targetId);
+      createBackupSnapshot(existingForBackup, 'pre-raw-restore');
+    }
+    if (unsigned) {
+      finalRecord.userContext = { ...finalRecord.userContext, provenance: 'UNVERIFIED' };
+      finalRecord.workingState = { ...finalRecord.workingState, verificationStatus: 'UNVERIFIED' };
+      finalRecord = validateProjectRecord(sealProjectRecord(finalRecord));
+    }
+    assertNoSecrets(finalRecord, 'raw-restore');
+    atomicWriteJson(targetPath, finalRecord);
+    if (unsigned && auditFile) {
+      finalRecord = markUnsignedRecovery(targetId, { ...audit, sourceFile: resolved });
+    }
+    return {
+      project: finalRecord,
+      strategy,
+      kind: 'raw-project-backup',
+      verifiedIntegrity: !unsigned,
+      unsignedAccepted: unsigned,
+      warning: unsigned ? audit.warning : null,
+      auditFile
+    };
+  });
+}
+
+export function restoreBackup(backupPath, { strategy = 'reject', confirm = false, newProjectId = null, password = null, allowUnsigned = false } = {}) {
   const resolved = path.resolve(String(backupPath));
   const raw = readFileBounded(resolved, MAX_JSON_BYTES);
   let parsed = safeJsonParse(raw);
@@ -1185,7 +1687,62 @@ export function restoreBackup(backupPath, { strategy = 'reject', confirm = false
     const restored = restoreArchive(resolved);
     return { project: restored.project, strategy: 'archive-restore', archiveRestore: restored };
   }
-  return importPackage(parsed, { strategy, confirm, newProjectId, allowLegacyUnsigned: true });
+  if (isRawProjectRecordValue(parsed)) {
+    return restoreRawProjectRecord(parsed, raw, resolved, { strategy, confirm, newProjectId, allowUnsigned });
+  }
+  const isUnsigned = !parsed || typeof parsed !== 'object' || !parsed.integrity;
+  if (isUnsigned) {
+    if (!allowUnsigned) {
+      const err = new Error('Refusing unsigned/integrity-less backup by default. Use --allow-unsigned for explicit legacy recovery; provenance will be UNVERIFIED.');
+      err.code = 'UNSIGNED_PACKAGE_REFUSED';
+      throw err;
+    }
+    const targetGuess = newProjectId || parsed?.projectId || 'unknown';
+    const auditFile = writeUnsignedRestoreAudit({ resolved, rawText: raw, strategy, targetProjectId: targetGuess });
+    const importRes = importPackage(parsed, { strategy, confirm, newProjectId, allowLegacyUnsigned: true });
+    const targetId = importRes.project.projectId;
+    const updatedProject = markUnsignedRecovery(targetId, {
+      sourceFile: path.basename(resolved),
+      sourceSha256: sha256Text(raw),
+      warning: 'Unsigned or legacy backup accepted only with --allow-unsigned; provenance is UNVERIFIED.'
+    });
+    return {
+      ...importRes,
+      project: updatedProject,
+      unsignedAccepted: true,
+      warning: 'Unsigned or legacy backup accepted only with --allow-unsigned; provenance is UNVERIFIED.',
+      auditFile
+    };
+  }
+  return importPackage(parsed, { strategy, confirm, newProjectId, allowLegacyUnsigned: false });
+}
+
+export function importUnsignedPackageObject(rawPkg, { strategy = 'reject', confirm = false, dryRun = false, newProjectId = null, sourceLabel = 'http-import' } = {}) {
+  const rawText = JSON.stringify(rawPkg);
+  const syntheticPath = path.join(ensureDirs().backupsDir, String(sourceLabel).replace(/[^a-zA-Z0-9._-]/g, '_') || 'payload.json');
+  if (dryRun) {
+    return importPackage(rawPkg, { strategy, confirm, dryRun: true, newProjectId, allowLegacyUnsigned: true });
+  }
+  const auditFile = writeUnsignedRestoreAudit({ resolved: syntheticPath, rawText, strategy, targetProjectId: newProjectId || rawPkg?.projectId || 'unknown' });
+  const importRes = importPackage(rawPkg, { strategy, confirm, newProjectId, allowLegacyUnsigned: true });
+  const updatedProject = markUnsignedRecovery(importRes.project.projectId, {
+    sourceFile: path.basename(syntheticPath),
+    sourceSha256: sha256Text(rawText),
+    warning: 'Unsigned or legacy backup accepted only with --allow-unsigned; provenance is UNVERIFIED.'
+  });
+  return {
+    ...importRes,
+    project: updatedProject,
+    unsignedAccepted: true,
+    warning: 'Unsigned or legacy backup accepted only with --allow-unsigned; provenance is UNVERIFIED.',
+    auditFile
+  };
+}
+
+export function restoreRawProjectObject(raw, { strategy = 'reject', confirm = false, newProjectId = null, allowUnsigned = false, sourceLabel = 'http-import' } = {}) {
+  const rawText = JSON.stringify(raw);
+  const syntheticPath = path.join(ensureDirs().backupsDir, String(sourceLabel).replace(/[^a-zA-Z0-9._-]/g, '_') || 'payload.json');
+  return restoreRawProjectRecord(raw, rawText, syntheticPath, { strategy, confirm, newProjectId, allowUnsigned });
 }
 
 function buildImportedProjectRecord(targetId, src, existingApprovalRules = null) {
@@ -1477,12 +2034,18 @@ export function verifyProject(projectId) {
   const backfill = validated.migrationMeta && typeof validated.migrationMeta === 'object'
     ? validated.migrationMeta.integrityBackfill || null
     : null;
+  const quarantine = validated.migrationMeta && typeof validated.migrationMeta === 'object'
+    ? validated.migrationMeta.checkpointQuarantine || null
+    : null;
   const warnings = [];
   if (!integrityPresent) {
     warnings.push('Project integrity hash is missing. Load the project to create a raw backup and recorded integrity backfill, or re-initialize it.');
   }
   if (backfill) {
     warnings.push(`Project integrity hash was backfilled at ${backfill.migratedAt || 'unknown time'} with a raw backup (${backfill.backupFile || 'unknown'}).`);
+  }
+  if (quarantine) {
+    warnings.push(`Corrupted checkpoints were quarantined at ${quarantine.migratedAt || 'unknown time'} (${(quarantine.quarantined || []).map((q) => q.checkpointId).join(', ')}); raw backup: ${quarantine.backupFile || 'unknown'}.`);
   }
 
   return {

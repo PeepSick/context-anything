@@ -1135,6 +1135,20 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
           });
           return sendJson(res, 200, core.withContextMetrics({ format, includeCheckpoints, output, manifest }, metrics));
         }
+        if (action === 'backups' && req.method === 'GET') {
+          const list = core.listArchives(projectId);
+          core.assertNoSecrets(list, 'http-project-backups');
+          return sendJson(res, 200, { backups: list, archives: list });
+        }
+        if (action === 'restore-archive' && req.method === 'POST') {
+          const body = await readJsonBody(req);
+          const restored = core.restoreArchive(body.archiveFile, {
+            projectId,
+            expectedRevision: body.expectedRevision ?? null
+          });
+          core.assertNoSecrets(restored, 'http-restore-archive');
+          return sendJson(res, 200, restored);
+        }
         if (action === 'recover' && req.method === 'GET') {
           const cpId = url.searchParams.get('checkpointId') || null;
           const rec = core.recoverProject(projectId, { checkpointId: cpId });
@@ -1169,6 +1183,56 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
         }
       }
 
+      if (p === '/api/backups' && req.method === 'GET') {
+        let effective = url.searchParams.get('projectId') || null;
+        if (scopedProjectId) {
+          if (effective && effective !== scopedProjectId) {
+            return sendJson(res, 403, { error: 'Forbidden: project outside server scope.' });
+          }
+          effective = scopedProjectId;
+        }
+        const list = core.listArchives(effective);
+        core.assertNoSecrets(list, 'http-backups');
+        return sendJson(res, 200, { backups: list, archives: list });
+      }
+
+      if (p === '/api/backups/restore' && req.method === 'POST') {
+        if (readOnly) {
+          return sendJson(res, 403, { error: 'Forbidden: server is in read-only mode.' });
+        }
+        const body = await readJsonBody(req);
+        const rawFile = String(body.archiveFile || '').trim();
+        if (!rawFile || rawFile !== path.basename(rawFile)) {
+          return sendJson(res, 400, { error: 'archiveFile must be a basename inside the data backups directory.' });
+        }
+        if (scopedProjectId && body.projectId && body.projectId !== scopedProjectId) {
+          return sendJson(res, 403, { error: 'Forbidden: project outside server scope.' });
+        }
+        const full = core.safePathWithin(core.getPaths().backupsDir, rawFile);
+        if (!fs.existsSync(full)) {
+          return sendJson(res, 404, { error: `Backup not found: ${rawFile}` });
+        }
+        const allowUnsigned = Boolean(body.allowUnsigned || body.allowLegacyUnsigned);
+        let result;
+        try {
+          const restored = core.restoreArchive(full, { projectId: body.projectId || null });
+          result = { project: restored.project, strategy: 'archive-restore', archiveRestore: restored };
+        } catch (restoreErr) {
+          if (!body.password && !allowUnsigned) throw restoreErr;
+          result = core.restoreBackup(full, {
+            strategy: body.strategy || 'merge',
+            confirm: Boolean(body.confirm),
+            newProjectId: body.projectId || null,
+            password: body.password || null,
+            allowUnsigned
+          });
+        }
+        if (result.unsignedAccepted || result.project?.migrationMeta?.unsignedRecovery) {
+          process.stderr.write(`[http-warning] ${result.warning || 'Unsigned legacy backup accepted; provenance is UNVERIFIED.'}\n`);
+        }
+        return sendJson(res, 200, result);
+      }
+
       if (p === '/api/import' && req.method === 'POST') {
         if (readOnly || scopedProjectId) {
           return sendJson(res, 403, { error: 'Import is disabled in scoped/read-only mode.' });
@@ -1178,12 +1242,48 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
         }
         const body = await readJsonBody(req, MAX_JSON_BYTES);
         const pkg = body.package ? body.package : body;
+        const strategy = body.strategy || 'reject';
+        const confirm = Boolean(body.confirm);
+        const dryRun = Boolean(body.dryRun);
+        const newProjectId = body.newProjectId || null;
+        const allowUnsigned = Boolean(body.allowUnsigned || body.allowLegacyUnsigned);
+        const isRawProject = pkg && typeof pkg === 'object' && !Array.isArray(pkg) &&
+          typeof pkg.packageId !== 'string' && typeof pkg.projectId === 'string' &&
+          pkg.schemaVersion !== undefined && pkg.taskState && Array.isArray(pkg.checkpoints);
+        if (isRawProject) {
+          const result = core.restoreRawProjectObject(pkg, {
+            strategy,
+            confirm,
+            newProjectId,
+            allowUnsigned,
+            sourceLabel: body.sourceLabel || 'http-import.json'
+          });
+          if (result.unsignedAccepted) {
+            process.stderr.write(`[http-warning] ${result.warning}\n`);
+          }
+          return sendJson(res, 201, result);
+        }
+        const isUnsigned = !pkg || typeof pkg !== 'object' || Array.isArray(pkg) || !pkg.integrity;
+        if (isUnsigned) {
+          if (!allowUnsigned) {
+            const err = new Error('Refusing unsigned/integrity-less backup by default. Use allowUnsigned=true for explicit legacy recovery; provenance will be UNVERIFIED.');
+            err.code = 'UNSIGNED_PACKAGE_REFUSED';
+            throw err;
+          }
+          const result = core.importUnsignedPackageObject(pkg, {
+            strategy, confirm, dryRun, newProjectId, sourceLabel: body.sourceLabel || 'http-import.json'
+          });
+          if (result.unsignedAccepted) {
+            process.stderr.write(`[http-warning] ${result.warning}\n`);
+          }
+          return sendJson(res, result.dryRun ? 200 : 201, result);
+        }
         const result = core.importPackage(pkg, {
-          strategy: body.strategy || 'reject',
-          confirm: Boolean(body.confirm),
-          dryRun: Boolean(body.dryRun),
-          newProjectId: body.newProjectId || null,
-          allowLegacyUnsigned: Boolean(body.allowLegacyUnsigned)
+          strategy,
+          confirm,
+          dryRun,
+          newProjectId,
+          allowLegacyUnsigned: false
         });
         return sendJson(res, result.dryRun ? 200 : 201, result);
       }

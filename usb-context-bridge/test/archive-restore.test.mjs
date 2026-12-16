@@ -61,9 +61,10 @@ test('archives: checkpoint archive is versioned, hash-sealed, tamper-evident, an
     assert.deepEqual(combinedArchived[1], created[1]);
 
     const listed = core.listArchives('arcapp');
-    assert.equal(listed.length, 2);
+    const checkpointListed = listed.filter((a) => a.archiveType === 'checkpoint-archive');
+    assert.equal(checkpointListed.length, 2);
     assert.ok(listed.every((a) => a.integrityValid === true));
-    assert.equal(listed.reduce((sum, a) => sum + a.recordCount, 0), 2);
+    assert.equal(checkpointListed.reduce((sum, a) => sum + a.recordCount, 0), 2);
 
     // Tampered archive must be rejected; missing integrity must be rejected too.
     const firstArchive = archives[0].data;
@@ -108,8 +109,10 @@ test('archives: checkpoint archive is versioned, hash-sealed, tamper-evident, an
     const mcpArchive = JSON.parse(fs.readFileSync(path.join(backupsDir, mcpFiles[0]), 'utf8'));
     const scoped = server.createMcpExecutor({ scopedProjectId: 'mcpapp' }).executeMcpTool;
     const listedScoped = scoped('usb_context_list_archives', {});
-    assert.equal(listedScoped.length, 1);
-    assert.equal(listedScoped[0].projectId, 'mcpapp');
+    const scopedArchives = listedScoped.filter((a) => a.archiveType === 'checkpoint-archive');
+    assert.equal(scopedArchives.length, 1);
+    assert.equal(scopedArchives[0].projectId, 'mcpapp');
+    assert.ok(listedScoped.every((a) => a.projectId === 'mcpapp'));
     assert.throws(() => scoped('usb_context_list_archives', { projectId: 'arcapp' }), /Access denied/);
     assert.throws(() => scoped('usb_context_restore_archive', { projectId: 'arcapp', archiveFile: files[0] }), /Access denied/);
     assert.throws(

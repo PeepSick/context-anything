@@ -270,6 +270,86 @@ export function sanitizeParsedValue(value, maxDepth = MAX_NESTING_DEPTH, depth =
   throw new Error(`Unsupported value type: ${typeof value}`);
 }
 
+function nearestCanonicalPath(targetPath) {
+  let current = path.resolve(String(targetPath));
+  const tail = [];
+  while (true) {
+    try {
+      const real = fs.realpathSync.native ? fs.realpathSync.native(current) : fs.realpathSync(current);
+      return tail.length ? path.join(real, ...tail.reverse()) : real;
+    } catch (err) {
+      if (['ENOENT', 'ENOTDIR', 'EINVAL'].includes(err.code)) {
+        const parent = path.dirname(current);
+        if (parent === current) return path.resolve(String(targetPath));
+        tail.push(path.basename(current));
+        current = parent;
+        continue;
+      }
+      return path.resolve(String(targetPath));
+    }
+  }
+}
+
+function containmentVariants(rawPath) {
+  const resolved = path.resolve(String(rawPath));
+  const variants = [resolved, nearestCanonicalPath(resolved)];
+  if (process.platform === 'win32') {
+    const drive = resolved.slice(0, 2);
+    const rest = resolved.slice(2);
+    const adsColon = rest.indexOf(':');
+    if (adsColon >= 0) {
+      const base = path.resolve(`${drive}${rest.slice(0, adsColon)}`);
+      variants.push(base, nearestCanonicalPath(base));
+    }
+    const trimmedSegments = resolved.split(path.sep).map((seg, idx) => (idx === 0 ? seg : seg.replace(/[. ]+$/g, '')));
+    const trimmed = path.resolve(trimmedSegments.join(path.sep));
+    variants.push(trimmed, nearestCanonicalPath(trimmed));
+  }
+  return [...new Set(variants)];
+}
+
+function containmentWithin(targetVariant, baseVariant) {
+  const t = process.platform === 'win32' ? targetVariant.toLowerCase() : targetVariant;
+  const b = process.platform === 'win32' ? baseVariant.toLowerCase() : baseVariant;
+  return isPathWithinOrEqual(t, b);
+}
+
+function hasHardlinkToStore(targetResolved, dataDir) {
+  try {
+    if (!fs.existsSync(targetResolved)) return false;
+    const st = fs.statSync(targetResolved, { bigint: true });
+    if (!st.isFile()) return false;
+    if (st.nlink !== undefined && st.nlink !== null && Number(st.nlink) <= 1) return false;
+    const stack = [dataDir];
+    while (stack.length) {
+      const dir = stack.pop();
+      let entries;
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          stack.push(full);
+          continue;
+        }
+        if (!entry.isFile()) continue;
+        try {
+          const sst = fs.statSync(full, { bigint: true });
+          if (sst.dev === st.dev && sst.ino === st.ino) return true;
+        } catch {
+          // Ignore races/vanished files while scanning for hardlinks.
+        }
+      }
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
 export function assertOutputPathAllowed(targetPath, { force = false } = {}) {
   const rawTarget = String(targetPath);
   if (process.platform === 'win32' && (/^\\\\/.test(rawTarget) || /^\/\//.test(rawTarget))) {
@@ -279,20 +359,49 @@ export function assertOutputPathAllowed(targetPath, { force = false } = {}) {
   }
   const resolved = path.resolve(rawTarget);
   const dataDir = getDataDir();
-  if (isPathWithinOrEqual(resolved, dataDir)) {
-    const err = new Error(`Refusing to write output inside the Context Anything data store: ${resolved}. Choose a destination outside ${dataDir}.`);
+  const targetVariants = containmentVariants(resolved);
+  const dataVariants = containmentVariants(dataDir);
+  for (const tv of targetVariants) {
+    for (const dv of dataVariants) {
+      if (containmentWithin(tv, dv)) {
+        const err = new Error(`Refusing to write output inside the Context Anything data store: ${resolved}. Choose a destination outside ${dataDir}.`);
+        err.code = 'OUTPUT_PATH_FORBIDDEN';
+        throw err;
+      }
+    }
+  }
+  if (hasHardlinkToStore(resolved, dataDir)) {
+    const err = new Error('Refusing to overwrite a hardlink that shares storage with the Context Anything data store.');
     err.code = 'OUTPUT_PATH_FORBIDDEN';
     throw err;
   }
-  if (fs.existsSync(resolved) && !force) {
-    const err = new Error(`Refusing to overwrite existing file without --force: ${resolved}`);
-    err.code = 'OUTPUT_EXISTS';
-    throw err;
+  if (fs.existsSync(resolved)) {
+    const lst = fs.lstatSync(resolved);
+    if (lst.isSymbolicLink() || !lst.isFile()) {
+      const err = new Error(`Refusing to overwrite non-regular file or symlink: ${resolved}`);
+      err.code = 'OUTPUT_PATH_FORBIDDEN';
+      throw err;
+    }
+    if (!force) {
+      const err = new Error(`Refusing to overwrite existing file without --force: ${resolved}`);
+      err.code = 'OUTPUT_EXISTS';
+      throw err;
+    }
   }
   return resolved;
 }
 
-export function atomicWriteFile(filePath, content, mode = 0o600) {
+export function writeGuardedOutput(targetPath, content, { force = false, mode = 0o600 } = {}) {
+  const target = assertOutputPathAllowed(targetPath, { force });
+  atomicWriteFile(target, content, mode, {
+    beforeRename: () => {
+      assertOutputPathAllowed(target, { force });
+    }
+  });
+  return target;
+}
+
+export function atomicWriteFile(filePath, content, mode = 0o600, { beforeRename = null } = {}) {
   const dir = path.dirname(filePath);
   ensurePrivateDir(dir);
   assertNoSymlinkInChain(filePath);
@@ -309,6 +418,18 @@ export function atomicWriteFile(filePath, content, mode = 0o600) {
     fs.fsyncSync(fd);
   } finally {
     fs.closeSync(fd);
+  }
+  if (typeof beforeRename === 'function') {
+    try {
+      beforeRename();
+    } catch (err) {
+      try {
+        fs.unlinkSync(tmp);
+      } catch {
+        // Best-effort temp cleanup
+      }
+      throw err;
+    }
   }
   let renameError = null;
   for (let attempt = 0; attempt < 6; attempt++) {

@@ -65,7 +65,8 @@ const ALLOWED_PROJECT_KEYS = new Set([
   'workingState',
   'checkpoints',
   'migrationMeta',
-  'integrity'
+  'integrity',
+  'coreIntegrity'
 ]);
 
 function assertNoProhibitedKeys(obj, depth = 0, pathStr = 'root') {
@@ -343,6 +344,19 @@ export function validateProjectRecord(project) {
     throw new Error(`Unsupported schemaVersion: "${project.schemaVersion}".`);
   }
   validateProjectId(project.projectId);
+  if (project.coreIntegrity !== undefined) {
+    if (!project.coreIntegrity || typeof project.coreIntegrity !== 'object' || Array.isArray(project.coreIntegrity)) {
+      throw new Error('Invalid project core integrity metadata.');
+    }
+    if (project.coreIntegrity.algorithm !== 'sha256-canonical-v1' || typeof project.coreIntegrity.digest !== 'string' || !/^[0-9a-f]{64}$/i.test(project.coreIntegrity.digest)) {
+      throw new Error('Invalid project core integrity algorithm or digest format.');
+    }
+    const { integrity: _i, coreIntegrity, checkpoints: _c, ...coreBody } = project;
+    const expectedCore = sha256Canonical(coreBody);
+    if (coreIntegrity.digest.toLowerCase() !== expectedCore) {
+      throw new Error(`Project integrity mismatch (core non-checkpoint fields; expected ${expectedCore.slice(0, 12)}..., got ${coreIntegrity.digest.slice(0, 12)}...). Non-checkpoint fields may be corrupted or modified.`);
+    }
+  }
   if (project.integrity !== undefined) {
     if (!project.integrity || typeof project.integrity !== 'object' || Array.isArray(project.integrity)) {
       throw new Error('Invalid project integrity metadata.');
