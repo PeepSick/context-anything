@@ -307,7 +307,7 @@ if (isDirect) {
   "cli.mjs": "97c1098aa674c4304a725e725ec4a022e38bf808c543085ec150422fc7d3fc12",
   "server.mjs": "a2cbaf0fecd8cc2b4df27edd671f443f41c76c2b25fa97f0d00b4706c2a3265e",
   "index.html": "c15cccbb162815ff880c7f80f5337a3ca868727a46840591251ef31d89f840ac",
-  "lib/security.mjs": "9cd17f518194ac441a676d2f2d1cfc95690c86dbcb547fc4ef87adde4b8f96ca",
+  "lib/security.mjs": "3504a7ec4bcd63b5faad55d032f7ea682e6d2a6785f53acdf702c5c3d3bc86cc",
   "lib/lock.mjs": "141891e3d48ac7192c6ef945a97a1deac68c967192151a5ef8ff8d340e9003a9",
   "lib/schema.mjs": "e2d2b8cb2bc34c9e9f4dadc28bfce09f47ad081e18a8c399e8f520339648653c",
   "lib/git.mjs": "27c9e149eca8cbcef0fa8a74df2bfd85999c3ba1926b86f4c5538edf8ec28cbe",
@@ -5159,14 +5159,26 @@ function getTrustedRootFor(targetPath) {
 }
 
 function rejectSymlinkAt(p) {
-  try {
-    const st = fs.lstatSync(p);
-    if (st.isSymbolicLink()) {
-      throw new Error(`Security error: symbolic link rejected at path "${p}".`);
+  // Windows can transiently report EPERM/EACCES while another process
+  // deletes a lock file during the symlink-chain check. Retry briefly; a
+  // vanished file (ENOENT) is safe because it cannot be opened later as a
+  // symlink target, persistent errors still fail closed.
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    try {
+      const st = fs.lstatSync(p);
+      if (st.isSymbolicLink()) {
+        throw new Error(`Security error: symbolic link rejected at path "${p}".`);
+      }
+      return;
+    } catch (err) {
+      if (err.code === 'ENOENT') return;
+      const transientWindows = process.platform === 'win32' && (err.code === 'EPERM' || err.code === 'EACCES');
+      if (transientWindows && attempt < 5) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+        continue;
+      }
+      throw err;
     }
-  } catch (err) {
-    if (err.code === 'ENOENT') return;
-    throw err;
   }
 }
 

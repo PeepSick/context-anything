@@ -78,14 +78,26 @@ function getTrustedRootFor(targetPath) {
 }
 
 function rejectSymlinkAt(p) {
-  try {
-    const st = fs.lstatSync(p);
-    if (st.isSymbolicLink()) {
-      throw new Error(`Security error: symbolic link rejected at path "${p}".`);
+  // Windows can transiently report EPERM/EACCES while another process
+  // deletes a lock file during the symlink-chain check. Retry briefly; a
+  // vanished file (ENOENT) is safe because it cannot be opened later as a
+  // symlink target, persistent errors still fail closed.
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    try {
+      const st = fs.lstatSync(p);
+      if (st.isSymbolicLink()) {
+        throw new Error(`Security error: symbolic link rejected at path "${p}".`);
+      }
+      return;
+    } catch (err) {
+      if (err.code === 'ENOENT') return;
+      const transientWindows = process.platform === 'win32' && (err.code === 'EPERM' || err.code === 'EACCES');
+      if (transientWindows && attempt < 5) {
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+        continue;
+      }
+      throw err;
     }
-  } catch (err) {
-    if (err.code === 'ENOENT') return;
-    throw err;
   }
 }
 
