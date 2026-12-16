@@ -111,12 +111,14 @@ jobs:
       - name: Build tarball and install from it (clean prefix)
         shell: bash
         run: |
-          TARBALL="$(node -e "const {execFileSync}=require('child_process'); const out=execFileSync('npm',['pack','--silent'],{encoding:'utf8'}).trim(); console.log(require('path').resolve(out));")"
+          TARBALL="$(npm pack --silent)"
+          TARBALL="$(node -e "console.log(require('path').resolve(process.argv[1]))" "$TARBALL")"
           echo "TARBALL=$TARBALL"
           PREFIX="$(node -e "const os=require('os'),path=require('path'); console.log(path.join(os.tmpdir(),'ctxa-prefix-'+process.pid));")"
           npm install -g --prefix "$PREFIX" "$TARBALL"
           if command -v cygpath >/dev/null 2>&1; then PREFIX_PATH="$(cygpath -u "$PREFIX")"; else PREFIX_PATH="$PREFIX"; fi
-          export PATH="$PREFIX_PATH:$PATH"
+          if [ -d "$PREFIX_PATH/bin" ]; then BIN_DIR="$PREFIX_PATH/bin"; else BIN_DIR="$PREFIX_PATH"; fi
+          export PATH="$BIN_DIR:$PATH"
           command -v context-anything
           context-anything doctor
           context-anything --version
