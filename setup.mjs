@@ -312,7 +312,7 @@ if (isDirect) {
   "lib/schema.mjs": "e2d2b8cb2bc34c9e9f4dadc28bfce09f47ad081e18a8c399e8f520339648653c",
   "lib/git.mjs": "27c9e149eca8cbcef0fa8a74df2bfd85999c3ba1926b86f4c5538edf8ec28cbe",
   "lib/compaction.mjs": "fddf71c88f64653c897c73c38f4c071baa0ca9e11cfa4950f9bf15902e516204",
-  "lib/context-metrics.mjs": "fc98f593042da82c64d621184cb28a81df4844eee88851526b4ef93ab710ccae",
+  "lib/context-metrics.mjs": "b39775fd480ff936a54bddf19df1c6daf7184302261982743418124fd5490ca5",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
   "README.md": "c73e9cc55a57aaf444af0d9b360105f4614ec75dad6c3ca23cdc8694af90e8b5",
@@ -7471,8 +7471,9 @@ export function formatContextMetricsLine(metrics, label = null) {
       : '0% reduction';
   const measurementType = m.measurementType || 'Estimated';
   const savedLabel = String(measurementType).toLowerCase() === 'estimated' ? 'Estimated Tokens Saved' : 'Tokens Saved';
+  const savedSuffix = Number(m.tokensSaved) < 0 ? ' (context grew)' : '';
   const transferLabel = label || m.transferType || 'optimized';
-  return `Context: ~${orig} tokens → ${transferLabel} ~${opt} tokens (${pctLabel}) | ${savedLabel}: ~${saved} tokens | Size: ${formatKb(m.originalContextSizeKb)} → ${formatKb(m.optimizedContextSizeKb)} | Time: ${round(m.processingTimeMs, 2)} ms | ${measurementType} | Tokenizer: ${m.tokenizer || 'approxTokens'} | Target model: ${m.targetModel || 'model-agnostic'}`;
+  return `Context: ~${orig} tokens → ${transferLabel} ~${opt} tokens (${pctLabel}) | ${savedLabel}: ~${saved} tokens${savedSuffix} | Size: ${formatKb(m.originalContextSizeKb)} → ${formatKb(m.optimizedContextSizeKb)} | Time: ${round(m.processingTimeMs, 2)} ms | ${measurementType} | Tokenizer: ${m.tokenizer || 'approxTokens'} | Target model: ${m.targetModel || 'model-agnostic'}`;
 }
 
 // Merge metrics as nested/top-level JSON fields plus a human-readable summary for MCP/HTTP clients.

@@ -45,6 +45,7 @@ test('context metrics: estimates both sides with the same approxTokens method an
   const line = formatContextMetricsLine(m, 'handoff');
   assert.match(line, /^Context: ~1,000 tokens → handoff ~200 tokens \(80% reduction\)/);
   assert.ok(line.includes('Estimated Tokens Saved: ~800 tokens'));
+  assert.ok(!line.includes('(context grew)'));
   assert.ok(!line.includes('(-80%)'));
   assert.ok(line.includes('Saved: ~800 tokens'));
   assert.ok(line.includes('Size: 3.9 KB → 0.8 KB'));
@@ -78,7 +79,17 @@ test('context metrics: negative savings are preserved, never hidden or clamped',
   const line = formatContextMetricsLine(m, 'compact');
   assert.ok(line.includes('% increase'), `negative reduction should show increase: ${line}`);
   assert.ok(line.includes('Estimated Tokens Saved: ~-'), `negative saved tokens must stay visible: ${line}`);
+  assert.ok(line.includes('(context grew)'), `negative saved tokens must match dashboard wording: ${line}`);
   assert.ok(line.includes('Saved: ~-'), `negative saved tokens must be shown: ${line}`);
+  const exactLine = formatContextMetricsLine({ ...m, measurementType: 'Exact' }, 'compact');
+  assert.ok(exactLine.includes('Tokens Saved: ~-'));
+  assert.ok(exactLine.includes('(context grew)'));
+  const wrapped = withContextMetrics({ format: 'prompt', content: 'x' }, m);
+  assert.equal(wrapped.tokensSaved, m.tokensSaved);
+  assert.equal(wrapped.reductionPercentage, m.reductionPercentage);
+  assert.ok(wrapped.metricsSummary.includes('Estimated Tokens Saved: ~-'));
+  assert.ok(wrapped.metricsSummary.includes('(context grew)'));
+  assert.ok(!wrapped.metricsSummary.includes('% reduction'));
 });
 
 test('context metrics: very large context is counted without overflow or truncation', () => {

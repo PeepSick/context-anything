@@ -111,8 +111,9 @@ export function formatContextMetricsLine(metrics, label = null) {
       : '0% reduction';
   const measurementType = m.measurementType || 'Estimated';
   const savedLabel = String(measurementType).toLowerCase() === 'estimated' ? 'Estimated Tokens Saved' : 'Tokens Saved';
+  const savedSuffix = Number(m.tokensSaved) < 0 ? ' (context grew)' : '';
   const transferLabel = label || m.transferType || 'optimized';
-  return `Context: ~${orig} tokens → ${transferLabel} ~${opt} tokens (${pctLabel}) | ${savedLabel}: ~${saved} tokens | Size: ${formatKb(m.originalContextSizeKb)} → ${formatKb(m.optimizedContextSizeKb)} | Time: ${round(m.processingTimeMs, 2)} ms | ${measurementType} | Tokenizer: ${m.tokenizer || 'approxTokens'} | Target model: ${m.targetModel || 'model-agnostic'}`;
+  return `Context: ~${orig} tokens → ${transferLabel} ~${opt} tokens (${pctLabel}) | ${savedLabel}: ~${saved} tokens${savedSuffix} | Size: ${formatKb(m.originalContextSizeKb)} → ${formatKb(m.optimizedContextSizeKb)} | Time: ${round(m.processingTimeMs, 2)} ms | ${measurementType} | Tokenizer: ${m.tokenizer || 'approxTokens'} | Target model: ${m.targetModel || 'model-agnostic'}`;
 }
 
 // Merge metrics as nested/top-level JSON fields plus a human-readable summary for MCP/HTTP clients.
