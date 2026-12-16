@@ -80,7 +80,10 @@ test('B2: canonical filesystem containment blocks 8.3, SUBST, ADS, trailing dot/
     core.createProject({ projectId: 'guard', name: 'Guard' });
     const storeFile = core.projectFilePath('guard');
     const before = sha(storeFile);
-    const targetForms = [storeFile + '::$DATA', storeFile + '.', storeFile + ' ', dataDir + '.\\projects\\guard.json', dataDir + ' \\projects\\guard.json', dataDir + '\\projects.\\guard.json'];
+    const targetForms = process.platform === 'win32' ? [
+      storeFile + '::$DATA', storeFile + '.', storeFile + ' ',
+      dataDir + '.\\projects\\guard.json', dataDir + ' \\projects\\guard.json', dataDir + '\\projects.\\guard.json'
+    ] : [storeFile, path.join(dataDir, 'projects', 'new-output.json')];
     if (process.platform === 'win32') {
       targetForms.push('\\\\localhost\\C$\\guard.json', '\\\\?\\' + storeFile, '\\\\.\\' + storeFile);
       try {
