@@ -63,9 +63,17 @@ Examples below use `context-anything`; the short alias is `ctxa`, and `usb-ctx` 
 - **Hardened Local HTTP & Browser Mode**: Loopback-only binding, `Host` & `Origin` validation, pairing-code + `HttpOnly; SameSite=Strict` + CSRF authentication, strict CSP nonces, and explicit unverified labeling for browser-only mode.
 - **Accurate Git Preflight**: Detects branch changes, commit changes, detached HEAD, missing repositories, and same-commit staged/unstaged/untracked working-tree edits via bounded fingerprinting.
 - **Automatic Checkpoints, Watch Mode & Recovery**: Event-driven checkpoints on task/decision updates and graceful shutdown, optional `context-anything watch <projectId>`, and non-destructive `context-anything recover <projectId>`.
-- **Deterministic Context Compaction**: Applies a fixed priority order to objectives, security constraints, active tasks, critical/pinned non-superseded decisions, blockers, and verified working state within `--max-chars`.
+- **Deterministic Context Compaction**: Applies a fixed priority order to objectives, security constraints, active tasks, critical/pinned non-superseded decisions, blockers, and verified working state within `--max-chars` (a character budget, not tokens).
 - **Project-Scoped MCP Isolation**: MCP stdio prefers `--project <id>` isolation (`node server.mjs --mcp --project <id> [--read-only]`) and refuses implicit global access unless `--allow-global` is explicitly selected.
 - **Advisory Rules (No Auto Hooks)**: Managed instruction blocks (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) are advisory only; native automatic session capture and client lifecycle hooks are not implemented or verified.
+
+### Free scope
+
+Context Anything Free is **structured project memory** for AI coding agents: tasks, decisions, rules, checkpoints, and Git state you record explicitly. Raw conversation and file ingestion are deferred and not included in this release.
+
+### Character budget, not a token guarantee
+
+Context budgets and storage limits are enforced in characters or bytes; `--max-chars` is enforced against the character count of the generated output. `approxTokens` is a display estimate only and is never used to enforce the budget. An estimated token count is not a guarantee that the context fits a model's token window or limit. In our benchmark, real provider-reported token counts were 1.4–2.2× the estimate (overall mean absolute error 41%, worst case 54%), so leave margin for the target model and content type.
 
 ## Real-Time Context Transfer Metrics
 

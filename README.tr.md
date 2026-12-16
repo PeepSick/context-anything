@@ -5,7 +5,7 @@
 # Context Anything Free — Switch Anything. Continue Everything.
 
 - Ajanlar arası bağlam taşıma.
-- Proje hafızası ve checkpoint.
+- Yapılandırılmış proje hafızası ve checkpoint.
 - Yerel, çevrimdışı, açık kaynak.
 - CLI ve MCP entegrasyonu.
 - Temel context sıkıştırma.
@@ -35,6 +35,8 @@ Claude Code kotasını tüketir. Codex'i açarsın. Ya da Gemini, Cursor veya ye
 - **Kontrolde kal:** yerel dosyalar, kapsamlı erişim, sır kontrolleri ve içe aktarma çakışmalarının açık işlenmesi.
 
 > **Bu ne değildir:** Gizli model hafızasını veya özel sohbet oturumlarını çıkarmaz, kotayı otomatik olarak aşmaz ya da başka bir modelin önceki modelin akıl yürütmesini yeniden üreteceğini garanti etmez. Süreklilik, kaydettiğin bağlama bağlıdır.
+
+**Ücretsiz kapsam:** Context Anything Free, AI kodlama ajanları için yapılandırılmış proje hafızasıdır: açıkça kaydettiğin görevler, kararlar, kurallar, kontrol noktaları ve Git durumu. Ham konuşma ve dosya içe alma ertelendi; bu sürüme dahil değildir.
 
 ## 30 saniyede görün
 
@@ -165,6 +167,8 @@ HTTP arayüzü döngü geri dönüşü erişimi ve eşleştirme/kimlik doğrulam
 ## Bağlam sıkıştırma
 
 Context Anything temel bağlam sıkıştırmayı içerir: aktif görevlere, temel kararlara, engellere, güvenlik kısıtlarına ve doğrulanmış çalışma durumuna sabit bir öncelik sırası uygulayan deterministik, boyutu sınırlı devam istemleri. `--max-chars` ölçülmüş token bütçesi değil, karakter sınırıdır.
+
+**Karakter bütçesi, model token garantisi değildir:** Bağlam bütçeleri ve depolama sınırları karakter veya byte üzerinden uygulanır; `--max-chars`, üretilen çıktının karakter sayısına göre uygulanır. `approxTokens` yalnızca gösterim için kullanılan bir tahmindir ve bütçeyi uygulamak için hiç kullanılmaz. Tahmini token sayısı, bağlamın bir modelin token penceresine veya sınırına sığacağının garantisi değildir. Benchmark'ımızda sağlayıcı-raporlu gerçek token sayıları tahminin 1,4–2,2 katıydı (genel ortalama mutlak hata %41, en kötü durum %54); hedef model ve içerik türü için pay bırakın.
 
 ### Real-Time Context Transfer Metrics
 

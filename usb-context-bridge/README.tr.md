@@ -63,9 +63,17 @@ Aşağıdaki örnekler `context-anything` kullanır; kısa diğer ad `ctxa`, esk
 - **Sıkılaştırılmış Yerel HTTP ve Tarayıcı Modu**: Yalnızca loopback bağlama, `Host` ve `Origin` doğrulama, eşleştirme kodu + `HttpOnly; SameSite=Strict` + CSRF kimlik doğrulaması, katı CSP nonce'ları ve yalnızca tarayıcı modu için açık doğrulanmamış etiketi.
 - **Doğru Git Ön Kontrolü**: Dallanma değişiklikleri, commit değişiklikleri, ayrık HEAD, eksik depolar ve aynı commit'teki sahnelenmiş/sahnelenmemiş/izlenmeyen çalışma ağacı değişikliklerini sınırlı parmak iziyle algılar.
 - **Otomatik Kontrol Noktaları, İzleme Modu ve Kurtarma**: Görev/karar güncellemelerinde ve düzgün kapanışta kontrol noktaları, isteğe bağlı `context-anything watch <projectId>` ve Git'i sıfırlamadan `context-anything recover <projectId>`.
-- **Deterministik Bağlam Sıkıştırma**: Hedeflere, güvenlik kısıtlarına, aktif görevlere, kritik/sabitlenmiş kararlara, engellere ve doğrulanmış çalışma durumuna `--max-chars` bütçesi içinde sabit bir öncelik sırası uygular.
+- **Deterministik Bağlam Sıkıştırma**: Hedeflere, güvenlik kısıtlarına, aktif görevlere, kritik/sabitlenmiş kararlara, engellere ve doğrulanmış çalışma durumuna `--max-chars` karakter sınırı içinde sabit bir öncelik sırası uygular.
 - **Proje Kapsamlı MCP İzolasyonu**: MCP stdio `--project <id>` izolasyonunu tercih eder (`node server.mjs --mcp --project <id> [--read-only]`); `--allow-global` açıkça seçilmedikçe örtük genel erişimi reddeder.
 - **Tavsiye Niteliğinde Kurallar (Otomatik Kanca Yok)**: Yönetilen talimat blokları (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) yalnızca tavsiyedir; yerel otomatik oturum yakalama ve istemci yaşam döngüsü kancaları uygulanmamış ve doğrulanmamıştır.
+
+### Ücretsiz kapsam
+
+Context Anything Free, AI kodlama ajanları için **yapılandırılmış proje hafızasıdır**: açıkça kaydettiğiniz görevler, kararlar, kurallar, kontrol noktaları ve Git durumu. Ham konuşma ve dosya içe alma ertelendi; bu sürüme dahil değildir.
+
+### Karakter bütçesi, token garantisi değil
+
+Bağlam bütçeleri ve depolama sınırları karakter veya byte üzerinden uygulanır; `--max-chars`, üretilen çıktının karakter sayısına göre uygulanır. `approxTokens` yalnızca gösterim için kullanılan bir tahmindir ve bütçeyi uygulamak için hiç kullanılmaz. Tahmini token sayısı, bağlamın bir modelin token penceresine veya sınırına sığacağının garantisi değildir. Benchmark'ımızda sağlayıcı-raporlu gerçek token sayıları tahminin 1,4–2,2 katıydı (genel ortalama mutlak hata %41, en kötü durum %54); hedef model ve içerik türü için pay bırakın.
 
 ## Real-Time Context Transfer Metrics
 

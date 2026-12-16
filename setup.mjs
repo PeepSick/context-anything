@@ -315,8 +315,8 @@ if (isDirect) {
   "lib/context-metrics.mjs": "b39775fd480ff936a54bddf19df1c6daf7184302261982743418124fd5490ca5",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
-  "README.md": "7bddeba6c41080df4c1c85b2b4ffa5a7232e8db97a6755f759749b874ec63fd6",
-  "README.tr.md": "593676c808a590aa6636e009012dd32c176d0510edcde7c430b3ba9f2d1126fb",
+  "README.md": "5a39a65b17c1ce5330a620cd14c6ba2edf200937b9424a8927618a68fc1741b3",
+  "README.tr.md": "5c921a3b7ac8cccae3759507e9a28cabedf505480d8825d96ec29fe9be6f7cfd",
   "USAGE.md": "fbcdac6793f0aca96ccb6cce979ed9ef77e58446ae832c8159d4b8461b58b9a0",
   "SECURITY.md": "af3d0688959e686570fbeb9a143439f3090e16fb5c61d1ae47aa76aa7b11634d",
   "CHANGELOG.md": "719f1a36ab8a3b6624f7bcc9ddb2826289ed7cebb029c5ae47ca17d9d8627f1b",
@@ -8373,9 +8373,17 @@ Examples below use `context-anything`; the short alias is `ctxa`, and `usb-ctx` 
 - **Hardened Local HTTP & Browser Mode**: Loopback-only binding, `Host` & `Origin` validation, pairing-code + `HttpOnly; SameSite=Strict` + CSRF authentication, strict CSP nonces, and explicit unverified labeling for browser-only mode.
 - **Accurate Git Preflight**: Detects branch changes, commit changes, detached HEAD, missing repositories, and same-commit staged/unstaged/untracked working-tree edits via bounded fingerprinting.
 - **Automatic Checkpoints, Watch Mode & Recovery**: Event-driven checkpoints on task/decision updates and graceful shutdown, optional `context-anything watch <projectId>`, and non-destructive `context-anything recover <projectId>`.
-- **Deterministic Context Compaction**: Applies a fixed priority order to objectives, security constraints, active tasks, critical/pinned non-superseded decisions, blockers, and verified working state within `--max-chars`.
+- **Deterministic Context Compaction**: Applies a fixed priority order to objectives, security constraints, active tasks, critical/pinned non-superseded decisions, blockers, and verified working state within `--max-chars` (a character budget, not tokens).
 - **Project-Scoped MCP Isolation**: MCP stdio prefers `--project <id>` isolation (`node server.mjs --mcp --project <id> [--read-only]`) and refuses implicit global access unless `--allow-global` is explicitly selected.
 - **Advisory Rules (No Auto Hooks)**: Managed instruction blocks (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) are advisory only; native automatic session capture and client lifecycle hooks are not implemented or verified.
+
+### Free scope
+
+Context Anything Free is **structured project memory** for AI coding agents: tasks, decisions, rules, checkpoints, and Git state you record explicitly. Raw conversation and file ingestion are deferred and not included in this release.
+
+### Character budget, not a token guarantee
+
+Context budgets and storage limits are enforced in characters or bytes; `--max-chars` is enforced against the character count of the generated output. `approxTokens` is a display estimate only and is never used to enforce the budget. An estimated token count is not a guarantee that the context fits a model's token window or limit. In our benchmark, real provider-reported token counts were 1.4–2.2× the estimate (overall mean absolute error 41%, worst case 54%), so leave margin for the target model and content type.
 
 ## Real-Time Context Transfer Metrics
 
@@ -8453,9 +8461,17 @@ Aşağıdaki örnekler `context-anything` kullanır; kısa diğer ad `ctxa`, esk
 - **Sıkılaştırılmış Yerel HTTP ve Tarayıcı Modu**: Yalnızca loopback bağlama, `Host` ve `Origin` doğrulama, eşleştirme kodu + `HttpOnly; SameSite=Strict` + CSRF kimlik doğrulaması, katı CSP nonce'ları ve yalnızca tarayıcı modu için açık doğrulanmamış etiketi.
 - **Doğru Git Ön Kontrolü**: Dallanma değişiklikleri, commit değişiklikleri, ayrık HEAD, eksik depolar ve aynı commit'teki sahnelenmiş/sahnelenmemiş/izlenmeyen çalışma ağacı değişikliklerini sınırlı parmak iziyle algılar.
 - **Otomatik Kontrol Noktaları, İzleme Modu ve Kurtarma**: Görev/karar güncellemelerinde ve düzgün kapanışta kontrol noktaları, isteğe bağlı `context-anything watch <projectId>` ve Git'i sıfırlamadan `context-anything recover <projectId>`.
-- **Deterministik Bağlam Sıkıştırma**: Hedeflere, güvenlik kısıtlarına, aktif görevlere, kritik/sabitlenmiş kararlara, engellere ve doğrulanmış çalışma durumuna `--max-chars` bütçesi içinde sabit bir öncelik sırası uygular.
+- **Deterministik Bağlam Sıkıştırma**: Hedeflere, güvenlik kısıtlarına, aktif görevlere, kritik/sabitlenmiş kararlara, engellere ve doğrulanmış çalışma durumuna `--max-chars` karakter sınırı içinde sabit bir öncelik sırası uygular.
 - **Proje Kapsamlı MCP İzolasyonu**: MCP stdio `--project <id>` izolasyonunu tercih eder (`node server.mjs --mcp --project <id> [--read-only]`); `--allow-global` açıkça seçilmedikçe örtük genel erişimi reddeder.
 - **Tavsiye Niteliğinde Kurallar (Otomatik Kanca Yok)**: Yönetilen talimat blokları (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) yalnızca tavsiyedir; yerel otomatik oturum yakalama ve istemci yaşam döngüsü kancaları uygulanmamış ve doğrulanmamıştır.
+
+### Ücretsiz kapsam
+
+Context Anything Free, AI kodlama ajanları için **yapılandırılmış proje hafızasıdır**: açıkça kaydettiğiniz görevler, kararlar, kurallar, kontrol noktaları ve Git durumu. Ham konuşma ve dosya içe alma ertelendi; bu sürüme dahil değildir.
+
+### Karakter bütçesi, token garantisi değil
+
+Bağlam bütçeleri ve depolama sınırları karakter veya byte üzerinden uygulanır; `--max-chars`, üretilen çıktının karakter sayısına göre uygulanır. `approxTokens` yalnızca gösterim için kullanılan bir tahmindir ve bütçeyi uygulamak için hiç kullanılmaz. Tahmini token sayısı, bağlamın bir modelin token penceresine veya sınırına sığacağının garantisi değildir. Benchmark'ımızda sağlayıcı-raporlu gerçek token sayıları tahminin 1,4–2,2 katıydı (genel ortalama mutlak hata %41, en kötü durum %54); hedef model ve içerik türü için pay bırakın.
 
 ## Real-Time Context Transfer Metrics
 

@@ -214,7 +214,7 @@ export default function App() {
             <ul className="mt-6 grid gap-2.5 text-sm leading-relaxed text-slate-200 sm:text-base">
               {[
                 'Context handoff between agents.',
-                'Project memory and checkpoints.',
+                'Structured project memory and checkpoints.',
                 'Local, offline, open source.',
                 'CLI and MCP integration.',
                 'Basic context compaction.',
@@ -318,6 +318,11 @@ export default function App() {
               Quota limits, crashes, context resets, and provider switches should not send you back to
               square one. Context Anything keeps the structure of your work portable and under your control.
             </p>
+            <p className="mt-4 max-w-3xl text-sm leading-relaxed text-slate-400 sm:text-base">
+              <span className="font-semibold text-slate-200">Free scope:</span> structured project memory —
+              tasks, decisions, rules, checkpoints, and Git state you record explicitly. Raw conversation
+              and file ingestion are deferred and not part of this release.
+            </p>
           </div>
           <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {features.map((feature) => (
@@ -340,7 +345,9 @@ export default function App() {
             underestimated real tokens: on average by 33% for pretty JSON, 36% for English prose, 43% for JavaScript
             code and 53% for Turkish (overall mean absolute error 41%, worst case 54%; real tokens were 1.4–2.2×
             the estimate). Reduction percentages reflect these estimated counts, not measured provider token usage
-            or cost savings. If compaction leaves out a detail, the full project record is available through the{' '}
+            or cost savings. `--max-chars` is enforced in characters, not estimated tokens; `approxTokens` is
+            display-only and does not guarantee a prompt fits a model's context window. If compaction leaves out a
+            detail, the full project record is available through the{' '}
             <code className="font-mono text-slate-400">usb_context_get</code> MCP tool (or{' '}
             <code className="font-mono text-slate-400">context-anything export &lt;id&gt; --format json --full</code>{' '}
             in the CLI).

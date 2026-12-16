@@ -5,7 +5,7 @@
 # Context Anything Free — Switch Anything. Continue Everything.
 
 - Context handoff between agents.
-- Project memory and checkpoints.
+- Structured project memory and checkpoints.
 - Local, offline, open source.
 - CLI and MCP integration.
 - Basic context compaction.
@@ -35,6 +35,8 @@ Claude Code runs out of quota. You open Codex. Or switch to Gemini, Cursor or a 
 - **Stay in control:** local files, scoped access, secret checks and explicit import conflict handling.
 
 > **What this is not:** It does not extract hidden model memory or proprietary chat sessions, automatically bypass quotas, or guarantee that another model will reproduce an earlier model's reasoning. Continuity depends on the context you have recorded.
+
+**Free scope:** Context Anything Free is structured project memory for AI coding agents: tasks, decisions, rules, checkpoints, and Git state you record explicitly. Raw conversation and file ingestion are deferred and not included in this release.
 
 ## See it in 30 seconds
 
@@ -165,6 +167,8 @@ The HTTP interface is designed for loopback access with pairing/authentication s
 ## Context compacting
 
 Context Anything includes basic context compaction: deterministic, size-bounded continuation prompts that apply a fixed priority order to active tasks, key decisions, blockers, safety constraints and verified work state. `--max-chars` is a character limit, not a measured token budget.
+
+**Character budget, not a model token guarantee:** Context budgets and storage limits are enforced in characters or bytes; `--max-chars` is enforced against the character count of the generated output. `approxTokens` is a display estimate only and is never used to enforce the budget. An estimated token count is not a guarantee that the context fits a model's token window or limit. In our benchmark, real provider-reported token counts were 1.4–2.2× the estimate (overall mean absolute error 41%, worst case 54%), so leave margin for the target model and content type.
 
 ### Real-Time Context Transfer Metrics
 
