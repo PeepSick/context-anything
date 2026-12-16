@@ -342,11 +342,11 @@ export default function App() {
             Estimated token metrics use a local characters / 4 approximation and can differ from a real model
             tokenizer. In our benchmark against provider-reported token counts from Claude Code (12 samples with
             Claude Haiku 5.5; a 4-sample Claude Sonnet 5.5 cross-check showed the same direction), it systematically
-            underestimated real tokens: on average by 33% for pretty JSON, 36% for English prose, 43% for JavaScript
-            code and 53% for Turkish (overall mean absolute error 41%, worst case 54%; real tokens were 1.4–2.2×
-            the estimate). Reduction percentages reflect these estimated counts, not measured provider token usage
+            underestimated real tokens: on average by 36% for pretty JSON, 35% for English prose, 43% for JavaScript
+            code and 51% for Turkish (overall mean absolute error 41%, worst case 52%; real tokens were 1.4–2.1×
+            the estimate in our measured samples). Reduction percentages reflect these estimated counts, not measured provider token usage
             or cost savings. `--max-chars` is enforced in characters, not estimated tokens; `approxTokens` is
-            display-only, the 1.4–2.2× range applies only to our measured samples and is not a guaranteed upper
+            display-only, the 1.4–2.1× range applies only to our measured samples and is not a guaranteed upper
             bound, and the target model's actual context limit is your responsibility. If compaction leaves out a
             detail, the full project record is available through the{' '}
             <code className="font-mono text-slate-400">usb_context_get</code> MCP tool (or{' '}

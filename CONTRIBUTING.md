@@ -40,6 +40,27 @@ npm run build           # production build in dist/
 - Never commit real context files, tokens or other secrets, including in test fixtures.
 - Read [SECURITY.md](usb-context-bridge/SECURITY.md) and [THREAT_MODEL.md](usb-context-bridge/THREAT_MODEL.md) before changing the HTTP server, import/export or file handling.
 
+## Release gate (real cross-client handoff)
+
+Run this locally before a release from `usb-context-bridge/`:
+
+```bash
+node scripts/release-gate.mjs
+```
+
+It needs a signed-in Claude Code CLI and a signed-in Codex CLI on the machine (local subscriptions, no API keys). The script creates a fresh temporary project and Git repository, has Claude Code resume and checkpoint through the real MCP server, then has Codex CLI resume the same record and checkpoint, and verifies the canonical record. Exit code `0` means PASS (27 checks). Set `CLAUDE_BIN` or `CODEX_BIN` to override the executable paths. This gate is not run in CI because CI has no signed-in AI clients.
+
+## Token estimator benchmark (dev tool)
+
+To reproduce the `approxTokens` error rate against provider-reported token counts, run from `usb-context-bridge/` with a local Claude Code subscription (about 1–2 minutes):
+
+```bash
+node scripts/benchmark-approx-tokens.mjs
+node scripts/benchmark-approx-tokens.mjs --out results.json
+```
+
+The benchmark is a development and test tool only; it is not part of the npm package. Set `CLAUDE_BIN` to override the Claude Code executable path.
+
 ## Pull requests
 
 1. Open an issue or a discussion before large changes.
