@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or idea
+    url: https://github.com/PeepSick/context-anything/discussions
+    about: Ask and discuss in GitHub Discussions
+  - name: Security vulnerability
+    url: https://github.com/PeepSick/context-anything/security/advisories/new
+    about: Report privately. Never open a public issue.

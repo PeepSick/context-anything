@@ -1,0 +1,233 @@
+<div align="center">
+
+<img src="docs/logo.png" alt="Context Anything logo" width="560" />
+
+# Context Anything
+
+### Switch agents. Keep context. Keep building.
+
+**Your project doesn't start over when your AI session ends.**
+
+A local-first context bridge for AI coding agents. Save what matters — tasks, decisions, checkpoints and Git state — then pick up the work with another agent, IDE or chat.
+
+**Free & open source · Zero runtime npm dependencies · No cloud account required**
+
+[**Get started**](#quick-start) · [How it works](#how-it-works) · [Supported workflows](#supported-workflows) · [Documentation](#documentation) · [Website](https://contextanything.com) · [Türkçe](./README.tr.md)
+
+</div>
+
+---
+
+## Your AI session ended. Your project didn't.
+
+Claude Code runs out of quota. You open Codex. Or switch to Gemini, Cursor or a new chat. The new assistant doesn't know the last decision, the failing test or what you were about to change.
+
+**Context Anything keeps a portable, structured record of your work on your machine.** Instead of reconstructing the project from memory, create a checkpoint and carry a verified continuation package into your next session.
+
+- **Remember the work:** active task, next steps, blockers and architectural decisions.
+- **Know what changed:** Git branch, commit and bounded working-tree changes for safer resume checks.
+- **Switch your workflow:** use an MCP-capable agent, a CLI, an IDE or a copy-and-paste prompt.
+- **Share less context:** generate a focused, size-bounded continuation prompt instead of repeatedly pasting everything.
+- **Stay in control:** local files, scoped access, secret checks and explicit import conflict handling.
+
+> **What this is not:** It does not extract hidden model memory or proprietary chat sessions, automatically bypass quotas, or guarantee that another model will reproduce an earlier model's reasoning. Continuity depends on the context you have recorded.
+
+## See it in 30 seconds
+
+```bash
+# From the standalone product directory (usb-context-bridge/):
+node cli.mjs init --id my-app --name "My App" --repo /path/to/my-app
+
+# Record progress before switching agents:
+node cli.mjs checkpoint my-app \
+  --agent claude-code \
+  --done "Login endpoint implemented" \
+  --next "Add refresh-token tests"
+
+# Open a fresh agent or web chat with a compact handoff:
+node cli.mjs resume my-app --format prompt --max-chars 12000
+```
+
+**The result:** a continuation prompt with the recorded objective, work state, decisions and next steps. The underlying records stay local and recoverable. `--max-chars` is a character limit, **not** a measured token budget.
+
+## Quick start
+
+Requires **Node.js 20+** and **Git** for repository-aware checkpoints. No database, Docker, external API key or paid AI subscription is required.
+
+### Option A — Run from source
+
+```bash
+git clone https://github.com/PeepSick/context-anything.git
+cd context-anything/usb-context-bridge
+node cli.mjs doctor
+node cli.mjs init --id my-app --name "My App" --repo /path/to/my-app
+node cli.mjs status my-app
+```
+
+Replace `/path/to/my-app` with the actual location of your project.
+
+### Option B — Single-file installer
+
+From the repository root, run:
+
+```bash
+node setup.mjs
+cd context-anything
+node cli.mjs doctor
+```
+
+The installer creates a standalone `context-anything/` directory. For existing legacy installations, consult the [upgrade and recovery notes](./usb-context-bridge/RECOVERY.md) before choosing an upgrade path.
+
+> **Package status:** A public npm package has not yet been published. Install from source or the single-file installer for now. Once installed, the CLI provides `context-anything` / `ctxa` aliases alongside the backward-compatible `usb-ctx` command where configured.
+
+## How it works
+
+```text
+Agent A / IDE / CLI
+       |
+       v
+Record task + decisions + Git checkpoint
+       |
+       v
+Local Context Anything project store
+       |
+       +---- Full JSON / Markdown export
+       +---- Focused continuation prompt
+       +---- Project-scoped MCP tools
+       |
+       v
+Resume preflight: integrity + workspace + Git state
+       |
+       v
+Agent B / a fresh session / another machine
+```
+
+An exported context package has canonical SHA-256 integrity verification. **A checksum detects changes to the package; it is not a signature proving who authored its contents.** A receiving agent must independently verify its workspace and permissions before acting.
+
+## Supported workflows
+
+| Workflow | How | What to expect |
+| --- | --- | --- |
+| New session, same agent | `resume --format prompt` | Portable prompt based on stored context |
+| Switch AI coding agents | Project-scoped stdio MCP or prompt export | Context access where the target supports the adapter |
+| Switch to a web chat | Compact prompt | Manual copy/paste; no private session import |
+| Resume after a crash | `recover` + `reconcile` | Latest valid recorded checkpoint, not unrecorded work |
+| Change computers | Backup, restore and explicit repo relocation | Data moves; code checkout and local trust require separate verification |
+| Compare repository changes | `reconcile` | Reports recorded versus current Git state |
+
+**Compatibility is evidence-based.** MCP protocol tests do not prove a real Claude Code, Codex, Gemini CLI, Antigravity or Cursor end-to-end handoff. See the [platform compatibility matrix](./usb-context-bridge/PLATFORMS.md) for tested, manual and untested levels. Managed instruction files are advisory; native automatic session hooks are not claimed.
+
+## Useful commands
+
+All commands below run from `usb-context-bridge/` using `node cli.mjs` (or an installed CLI alias).
+
+```bash
+node cli.mjs doctor
+node cli.mjs status my-app
+node cli.mjs task my-app --objective "Finish authentication" --next "Add tests"
+node cli.mjs decision my-app --summary "Use rotating refresh tokens" --selected "Rotating refresh tokens" --rationale "Limits replay window and supports revocation" --critical --pin
+node cli.mjs checkpoint my-app --agent codex --next "Run integration tests"
+node cli.mjs reconcile my-app
+node cli.mjs recover my-app
+node cli.mjs resume my-app --format markdown --out handoff.md
+node cli.mjs setup claude-code --dry-run
+node cli.mjs platforms
+```
+
+Check the [complete usage guide](./usb-context-bridge/USAGE.md) for safe platform setup, import strategies, backup, restore, watcher and project-scoped MCP commands.
+
+### Local dashboard
+
+```bash
+# Terminal 1, inside usb-context-bridge/
+node server.mjs
+
+# Terminal 2: retrieve the local browser pairing code
+node cli.mjs token
+```
+
+The HTTP interface is designed for loopback access with pairing/authentication safeguards. Do not expose its port to the public internet.
+
+## Context compacting and token efficiency
+
+**Available in the open-source core:** deterministic, size-bounded continuation prompts that prioritize active tasks, key decisions, blockers, safety constraints and relevant work state.
+
+**Under development / not included in this release:** model-specific token accounting, measured API cost savings, Smart/Ultra optimization, advanced savings dashboards and the proposed **$5/month Pro** subscription. These are roadmap items, not purchasable or production-verified features today.
+
+A shorter prompt is not automatically a lower bill or a larger provider quota. We will publish reproducible measurements before making token-savings claims.
+
+## Local-first, by default
+
+- **No mandatory cloud service:** the standalone context engine works offline.
+- **No runtime npm dependencies:** the Node.js core uses built-in modules; the separate marketing website has its own build dependencies.
+- **Recoverable project data:** checkpoints and decisions are maintained locally, with explicit backup/restore workflows.
+- **Safer handoffs:** integrity checks, secret filtering, workspace validation and import conflict handling.
+- **Scoped MCP access:** prefer one project per agent configuration; global access must be explicitly enabled.
+
+Security safeguards reduce risk but cannot promise to detect every secret or defend against an untrusted operating system. Read the [security model](./usb-context-bridge/SECURITY.md) and [threat model](./usb-context-bridge/THREAT_MODEL.md).
+
+## Context Anything + USB Plus
+
+Context Anything is **standalone**. USB Plus is an optional integration path for agent coordination and trusted distribution — **not a prerequisite** to use the tool.
+
+The [integration contract](./usb-context-bridge/CONTRACT.md) describes the intended boundary: Context Anything manages recorded context; [USB Plus](https://github.com/PeepSick/usbplus) manages agent coordination, identity and task ownership. The contract does not, by itself, establish that full end-to-end integration has shipped.
+
+## Repository structure
+
+| Path | Purpose |
+| --- | --- |
+| [`usb-context-bridge/`](./usb-context-bridge/) | Standalone CLI, stdio MCP server, local HTTP API, dashboard, tests and docs |
+| [`setup.mjs`](./setup.mjs) | Single-file standalone installer |
+| [`src/`](./src/) | Vite/React marketing site for [contextanything.com](https://contextanything.com) |
+| [`docs/`](./docs/) | Supporting documentation and media when present |
+
+The legacy `usb-context-bridge/` folder name is retained for compatibility; the **product name is Context Anything**. Runtime dependencies of the standalone product and build dependencies of the website are separate.
+
+### Developing the website
+
+```bash
+# Installs landing-site build dependencies from the committed lockfile.
+# Context Anything itself is not published to npm.
+npm ci
+npm run dev
+npm run build
+npm run preview
+npm run lint
+```
+
+### Testing the standalone product
+
+```bash
+cd usb-context-bridge
+npm test
+```
+
+## Documentation
+
+[Full usage guide](./usb-context-bridge/USAGE.md) · [Platform status](./usb-context-bridge/PLATFORMS.md) · [Recovery](./usb-context-bridge/RECOVERY.md) · [Security](./usb-context-bridge/SECURITY.md) · [Threat model](./usb-context-bridge/THREAT_MODEL.md) · [USB Plus contract](./usb-context-bridge/CONTRACT.md)
+
+## Contribute
+
+Found a bug, have an agent adapter to test, or want to improve the docs? Contributions are welcome.
+
+[Open an issue](https://github.com/PeepSick/context-anything/issues/new/choose) · [Contributing](./CONTRIBUTING.md) · [Code of Conduct](./CODE_OF_CONDUCT.md) · [Discussions](https://github.com/PeepSick/context-anything/discussions)
+
+Please report vulnerabilities through [GitHub private vulnerability reporting](https://github.com/PeepSick/context-anything/security/advisories/new), not public issues.
+
+For general questions: [info@contextanything.com](mailto:info@contextanything.com).
+
+## License
+
+MIT — see [LICENSE](./LICENSE).
+
+## Trademark
+
+The MIT license covers the code only. The **Context Anything** name, logo and [contextanything.com](https://contextanything.com) belong to **PeepSick (PEEPSICK LIMITED)**; forks must not use the name or logo for their own product. See [TRADEMARK.md](./TRADEMARK.md). Logo and brand files are listed there and are not covered by MIT. Trademark permission requests: [info@contextanything.com](mailto:info@contextanything.com).
+
+<div align="center">
+
+**Your context. Your machine. Your next agent.**
+
+Built by [PeepSick Labs](https://peepsicklabs.com).
+
+</div>

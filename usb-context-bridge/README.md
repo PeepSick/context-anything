@@ -1,0 +1,56 @@
+# Context Anything
+
+**Switch Anything. Continue Everything.**
+
+Universal, local-first context portability and session continuity for AI agents.
+
+[Website](https://contextanything.com) | [Usage Guide](./USAGE.md) | [Platform Matrix](./PLATFORMS.md) | [Threat Model](./THREAT_MODEL.md) | [Recovery Guide](./RECOVERY.md) | [Türkçe](./README.tr.md)
+
+**Context Anything** (`context-anything`, short alias `ctxa`, backward-compatible alias `usb-ctx`) is the standalone, zero-dependency, local-first context portability and session continuity tool for AI coding agents, CLI tools, IDEs, and web chat sessions. Formerly USB Context Bridge, it keeps your structured task state, architectural decisions, and integrity-verified Git checkpoints on your machine when an agent hits a quota limit, crashes, fills its context window, or you switch providers.
+
+## Architecture Principles
+
+- **Zero runtime npm dependencies**: pure Node.js ESM (`>=20.0.0` LTS recommended; compatible with `>=18`). The product package has no runtime or dev dependencies; landing-page build tooling lives only in the repository root.
+- **No external infrastructure**: no PostgreSQL, Redis, Docker, cloud account, embedding model, or paid AI API required.
+- **Standalone**: installs and runs independently without requiring USB Plus. Optional host integration is described in [`CONTRACT.md`](./CONTRACT.md).
+- **Local-first storage**: per-project isolated JSON files in `~/.usb-context-bridge/projects/<projectId>.json` with `0600` permissions, interprocess file locking, revision checks, and atomic `fsync` writes. The legacy data-directory name is retained so existing installations keep working without data loss.
+
+## Quick Start
+
+```bash
+# 1. Start the authenticated local dashboard + HTTP JSON-RPC bridge
+node server.mjs
+# In a second terminal, retrieve the browser pairing code:
+node cli.mjs token
+
+# 2. Or run the CLI directly from a repository checkout (no npm package is published yet)
+cd usb-context-bridge
+node cli.mjs doctor
+node cli.mjs init --name "My App" --repo .
+node cli.mjs checkpoint my-app --agent claude-code --next "Implement auth middleware"
+node cli.mjs resume my-app --format prompt --max-chars 12000
+```
+
+Examples below use `context-anything`; the short alias is `ctxa`, and `usb-ctx` remains supported for existing scripts. From a repository checkout, run `node cli.mjs` in place of the command name. The single-file installer `node setup.mjs` extracts a verified standalone copy into `context-anything/`.
+
+## Compatibility
+
+- Existing `USB_CONTEXT_DIR`, `USB_CONTEXT_PORT`, and `USB_CONTEXT_ALLOWED_WORKSPACES` variables remain supported. `CONTEXT_ANYTHING_DIR`, `CONTEXT_ANYTHING_PORT`, and `CONTEXT_ANYTHING_ALLOWED_WORKSPACES` are accepted as aliases when the legacy variable is unset.
+- Existing data files, package schemas, checkpoint chains, encrypted backups, MCP tool names (`usb_context_*`), managed rule markers, and platform configuration keys/paths keep their legacy identifiers.
+
+## Key Capabilities (v0.3.0)
+
+- **SHA-256 Verified Universal Packages**: Exports compute a canonical SHA-256 digest (`sha256-canonical-v1`); imports verify schema version, types, nesting depth, expiration, prototype-pollution keys, and digest integrity before touching persisted data. *(Note: SHA-256 detects corruption/tampering against an expected digest, not cryptographic signer identity.)*
+- **Interprocess Locking & Optimistic Revisions**: Concurrent MCP servers, CLI commands, and dashboard edits coordinate via atomic `O_CREAT | O_EXCL` per-project locks with stale-PID recovery and revision checks.
+- **Import Conflict Safety & Backups**: Imports reject duplicate project IDs by default and support `--dry-run`, `--strategy new-project|merge|replace --confirm`, plus `context-anything backup` (with optional AES-256-GCM + scrypt encryption) and `context-anything restore`.
+- **Unified Fail-Closed Secret Protection**: Scans inputs, persisted records, Git metadata, CLI outputs, MCP tool responses, Markdown/prompt exports, and browser exports without echoing secret values.
+- **Hardened Local HTTP & Browser Mode**: Loopback-only binding, `Host` & `Origin` validation, pairing-code + `HttpOnly; SameSite=Strict` + CSRF authentication, strict CSP nonces, and explicit unverified labeling for browser-only mode.
+- **Accurate Git Preflight**: Detects branch changes, commit changes, detached HEAD, missing repositories, and same-commit staged/unstaged/untracked working-tree edits via bounded fingerprinting.
+- **Automatic Checkpoints, Watch Mode & Recovery**: Event-driven checkpoints on task/decision updates and graceful shutdown, optional `context-anything watch <projectId>`, and non-destructive `context-anything recover <projectId>`.
+- **Intelligent Context Compaction**: Prioritizes objectives, security constraints, active tasks, critical/pinned non-superseded decisions, blockers, and verified working state within `--max-chars`.
+- **Project-Scoped MCP Isolation**: MCP stdio prefers `--project <id>` isolation (`node server.mjs --mcp --project <id> [--read-only]`) and refuses implicit global access unless `--allow-global` is explicitly selected.
+- **Advisory Rules (No Auto Hooks)**: Managed instruction blocks (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) are advisory only; native automatic session capture and client lifecycle hooks are not implemented or verified.
+
+## License
+
+MIT. See [LICENSE](./LICENSE).

@@ -1,0 +1,56 @@
+# Context Anything
+
+**Switch Anything. Continue Everything.**
+
+Yapay zeka ajanları için evrensel, yerel öncelikli bağlam taşınabilirliği ve oturum sürekliliği.
+
+[Web sitesi](https://contextanything.com) | [Kullanım Kılavuzu](./USAGE.md) | [Platform Matrisi](./PLATFORMS.md) | [Tehdit Modeli](./THREAT_MODEL.md) | [Kurtarma Rehberi](./RECOVERY.md) | [English](./README.md)
+
+**Context Anything** (`context-anything`, kısa diğer ad `ctxa`, geriye uyumlu diğer ad `usb-ctx`), yapay zeka kodlama ajanları, CLI araçları, IDE'ler ve web sohbet oturumları için bağımsız, sıfır bağımlılıklı, yerel öncelikli bağlam taşınabilirliği ve oturum sürekliliği aracıdır. Eski adı USB Context Bridge olan ürün; bir ajan kotaya takıldığında, çöktüğünde, bağlam penceresi dolduğunda veya sağlayıcı değiştirdiğinizde yapılandırılmış görev durumunuzu, mimari kararlarınızı ve bütünlüğü doğrulanmış Git kontrol noktalarınızı makinenizde korur.
+
+## Mimari İlkeler
+
+- **Sıfır çalışma zamanı npm bağımlılığı**: saf Node.js ESM (`>=20.0.0` LTS önerilir; `>=18` ile uyumludur). Ürün paketinin çalışma zamanı veya geliştirme bağımlılığı yoktur; tanıtım sayfası derleme araçları yalnızca depo kökündedir.
+- **Harici altyapı yok**: PostgreSQL, Redis, Docker, bulut hesabı, gömme modeli veya ücretli yapay zeka API'si gerekmez.
+- **Bağımsız**: USB Plus olmadan kurulur ve çalışır. İsteğe bağlı entegrasyon sözleşmesi [`CONTRACT.md`](./CONTRACT.md) içinde açıklanmıştır.
+- **Yerel öncelikli depolama**: proje başına izole JSON dosyaları `~/.usb-context-bridge/projects/<projectId>.json` konumunda `0600` izinleriyle tutulur; süreçler arası kilitleme, revizyon kontrolleri ve atomik `fsync` yazma kullanılır. Eski veri klasörü adı, mevcut kurulumlar veri kaybı olmadan çalışmaya devam etsin diye korunmuştur.
+
+## Hızlı Başlangıç
+
+```bash
+# 1. Kimlik doğrulamalı yerel dashboard ve HTTP JSON-RPC köprüsünü başlatın
+node server.mjs
+# İkinci terminalde tarayıcı eşleştirme kodunu alın:
+node cli.mjs token
+
+# 2. Veya CLI'yi doğrudan depo checkout'undan çalıştırın (henüz npm paketi yayınlanmadı)
+cd usb-context-bridge
+node cli.mjs doctor
+node cli.mjs init --name "Uygulamam" --repo .
+node cli.mjs checkpoint uygulamam --agent claude-code --next "Kimlik doğrulama ara yazılımını ekle"
+node cli.mjs resume uygulamam --format prompt --max-chars 12000
+```
+
+Aşağıdaki örnekler `context-anything` kullanır; kısa diğer ad `ctxa`, eski komut `usb-ctx` de desteklenir. Depo checkout'unda komut adı yerine `node cli.mjs` çalıştırın. Tek dosyalı `node setup.mjs` kurulumu doğrulanmış bağımsız kopyayı `context-anything/` klasörüne çıkarır.
+
+## Uyumluluk
+
+- Mevcut `USB_CONTEXT_DIR`, `USB_CONTEXT_PORT` ve `USB_CONTEXT_ALLOWED_WORKSPACES` değişkenleri desteklenmeye devam eder. Eski değişken tanımlı değilse `CONTEXT_ANYTHING_DIR`, `CONTEXT_ANYTHING_PORT` ve `CONTEXT_ANYTHING_ALLOWED_WORKSPACES` diğer adları kullanılır.
+- Mevcut veri dosyaları, paket şemaları, kontrol noktası zincirleri, şifreli yedekler, MCP araç adları (`usb_context_*`), yönetilen kural işaretleri ve platform yapılandırma anahtarları/yolları eski kimliklerini korur.
+
+## Temel Yetenekler (v0.3.0)
+
+- **SHA-256 Doğrulamalı Evrensel Paketler**: Dışa aktarımlar kanonik SHA-256 özeti (`sha256-canonical-v1`) üretir; içe aktarımlar şema sürümü, türler, iç içe geçme derinliği, son kullanma, prototip kirliliği anahtarları ve özet bütünlüğünü kalıcı veriye dokunmadan doğrular. *(Not: SHA-256 beklenen özete karşı bozulma/oynama tespit eder; kriptografik imzalayan kimliği kanıtlamaz.)*
+- **Süreçler Arası Kilitleme ve İyimser Revizyonlar**: Eşzamanlı MCP sunucuları, CLI komutları ve dashboard düzenlemeleri atomik `O_CREAT | O_EXCL` proje kilitleriyle koordine olur; bayat PID kurtarma ve revizyon kontrolleri içerir.
+- **İçe Aktarma Çakışma Güvenliği ve Yedekler**: İçe aktarımlar varsayılan olarak yinelenen proje kimliklerini reddeder; `--dry-run`, `--strategy new-project|merge|replace --confirm` ile `context-anything backup` (isteğe bağlı AES-256-GCM + scrypt şifreleme) ve `context-anything restore` desteklenir.
+- **Birleşik Kapalı Kalan Gizli Bilgi Koruması**: Girdiler, kalıcı kayıtlar, Git metadatası, CLI çıktıları, MCP yanıtları, Markdown/prompt dışa aktarımları ve tarayıcı çıktıları taranır; eşleşen gizli değerler hata mesajlarında gösterilmez.
+- **Sıkılaştırılmış Yerel HTTP ve Tarayıcı Modu**: Yalnızca loopback bağlama, `Host` ve `Origin` doğrulama, eşleştirme kodu + `HttpOnly; SameSite=Strict` + CSRF kimlik doğrulaması, katı CSP nonce'ları ve yalnızca tarayıcı modu için açık doğrulanmamış etiketi.
+- **Doğru Git Ön Kontrolü**: Dallanma değişiklikleri, commit değişiklikleri, ayrık HEAD, eksik depolar ve aynı commit'teki sahnelenmiş/sahnelenmemiş/izlenmeyen çalışma ağacı değişikliklerini sınırlı parmak iziyle algılar.
+- **Otomatik Kontrol Noktaları, İzleme Modu ve Kurtarma**: Görev/karar güncellemelerinde ve düzgün kapanışta kontrol noktaları, isteğe bağlı `context-anything watch <projectId>` ve Git'i sıfırlamadan `context-anything recover <projectId>`.
+- **Akıllı Bağlam Sıkıştırma**: Hedefleri, güvenlik kısıtlarını, aktif görevleri, kritik/sabitlenmiş kararları, engelleri ve doğrulanmış çalışma durumunu `--max-chars` bütçesi içinde önceliklendirir.
+- **Proje Kapsamlı MCP İzolasyonu**: MCP stdio `--project <id>` izolasyonunu tercih eder (`node server.mjs --mcp --project <id> [--read-only]`); `--allow-global` açıkça seçilmedikçe örtük genel erişimi reddeder.
+- **Tavsiye Niteliğinde Kurallar (Otomatik Kanca Yok)**: Yönetilen talimat blokları (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) yalnızca tavsiyedir; yerel otomatik oturum yakalama ve istemci yaşam döngüsü kancaları uygulanmamış ve doğrulanmamıştır.
+
+## Lisans
+
+MIT. Bkz. [LICENSE](./LICENSE).

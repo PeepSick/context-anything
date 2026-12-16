@@ -1,0 +1,84 @@
+name: Context Anything qualification matrix
+
+on:
+  push:
+    branches: [ "ci/qualification-matrix", "master" ]
+  pull_request:
+    branches: [ "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: context-anything-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  standalone:
+    name: standalone ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [20, 22, 24]
+    defaults:
+      run:
+        shell: bash
+        working-directory: usb-context-bridge
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node ${{ matrix.node }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Toolchain info
+        run: |
+          node --version
+          git --version
+          (zip -v 2>/dev/null | head -1) || echo "zip utility not present (installer reports this cleanly)"
+
+      - name: Standalone regression suite (zero runtime dependencies)
+        run: node --test test/*.test.mjs
+
+      - name: Installer determinism (setup.mjs regenerates byte-identical)
+        run: |
+          node scripts/generate-setup.mjs
+          node scripts/generate-setup.mjs
+          node -e "const fs=require('fs'),c=require('crypto'); const s=fs.readFileSync('../setup.mjs'); const h1=c.createHash('sha256').update(s).digest('hex'); console.log('setup.mjs sha256=' + h1);"
+          git diff --exit-code -- ../setup.mjs || { echo 'setup.mjs differs from committed installer after regeneration'; exit 1; }
+
+      - name: npm package allowlist (dry-run pack)
+        run: |
+          npm pack --dry-run 2>&1 | tee pack-dry-run.txt
+          node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('package.json','utf8')); if(p.dependencies||p.devDependencies){console.error('runtime/dev deps present'); process.exit(1)} console.log('zero-dependency package: OK, ' + p.name + ' v' + p.version)"
+
+  landing:
+    name: landing build ${{ matrix.os }} / Node 22
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install landing dependencies
+        run: npm ci
+
+      - name: Type-check landing
+        run: npm run lint
+
+      - name: Build landing
+        run: npm run build

@@ -1,0 +1,3 @@
+# Keep installer and ESM scripts byte-identical on Windows clones (core.autocrlf=true safe).
+*.mjs text eol=lf
+setup.mjs -text

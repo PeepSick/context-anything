@@ -1,0 +1,60 @@
+{
+  "name": "@peepsick/context-anything",
+  "version": "0.3.0",
+  "description": "Context Anything: universal, local-first context portability and session continuity for AI agents (Web UI + CLI + MCP) with zero runtime dependencies",
+  "type": "module",
+  "bin": {
+    "context-anything": "./cli.mjs",
+    "ctxa": "./cli.mjs",
+    "usb-ctx": "./cli.mjs"
+  },
+  "files": [
+    "core.mjs",
+    "cli.mjs",
+    "server.mjs",
+    "index.html",
+    "lib/",
+    "LICENSE",
+    "README.md",
+    "README.tr.md",
+    "USAGE.md",
+    "SECURITY.md",
+    "CHANGELOG.md",
+    "PLATFORMS.md",
+    "THREAT_MODEL.md",
+    "RECOVERY.md",
+    "CONTRACT.md"
+  ],
+  "scripts": {
+    "start": "node server.mjs",
+    "mcp": "node server.mjs --mcp",
+    "cli": "node cli.mjs",
+    "test": "node --test test/*.test.mjs",
+    "bench": "node scripts/bench.mjs"
+  },
+  "keywords": [
+    "ai-agent",
+    "claude-code",
+    "codex",
+    "context",
+    "context-anything",
+    "cursor",
+    "gemini-cli",
+    "handoff",
+    "local-first",
+    "mcp",
+    "session-continuity"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/PeepSick/context-anything.git"
+  },
+  "homepage": "https://contextanything.com",
+  "bugs": {
+    "url": "https://github.com/PeepSick/context-anything/issues"
+  }
+}

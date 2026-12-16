@@ -1,0 +1,29 @@
+# Changelog
+
+## [Unreleased] - Context Anything rebrand
+
+- Fixed compact output so protected context (critical/pinned decisions, approval rules, required approvals, objective, acceptance criteria, blockers, failed verifications, protected checkpoints) is never silently truncated; protected context that does not fit now returns `BUDGET_INSUFFICIENT`. Compact output now includes acceptance criteria and required approvals.
+- Renamed the standalone product from USB Context Bridge to Context Anything (`Switch Anything. Continue Everything.`).
+- Updated npm package metadata to `@peepsick/context-anything` and added `context-anything` (primary), `ctxa` (short alias), and `usb-ctx` (backward-compatible) CLI binaries.
+- Kept the existing `~/.usb-context-bridge` data directory, `USB_CONTEXT_*` environment variables, package schemas, checkpoint integrity, encrypted backup format, MCP tool names, managed rule markers, and platform config keys compatible. Added `CONTEXT_ANYTHING_*` environment aliases when legacy variables are unset.
+- Changed the single-file installer default extraction directory to `context-anything/`; legacy checkouts can still be upgraded with `--dir usb-context-bridge --upgrade`.
+- Added English-first README, Turkish README documentation, and updated docs, issue templates and repository links to `PeepSick/context-anything`.
+
+## [0.3.0] — Hardening & Release Qualification
+
+### Security (P0)
+- Fixed single-file `setup.mjs` marker detection, added SHA-256 manifest verification, temp staging directory, traversal/symlink/duplicate checks, and safe ZIP handling.
+- Added strict Universal Package schema validation, prototype-pollution blocking, nesting/size bounds, expiration enforcement, and `sha256-canonical-v1` digest verification on all import/restore paths.
+- Added interprocess atomic lock files (`locks/<projectId>.lock`) with stale-PID recovery, optimistic `revision` checks, `fsyncSync`, and abandoned `.tmp` cleanup.
+- Enforced default conflict rejection on `init` and `import`, plus `--dry-run`, `--strategy reject|new-project|merge|replace --confirm`, `backup`, and `restore` (with optional AES-256-GCM + scrypt encryption).
+- Unified fail-closed secret scanning across MCP Markdown/prompt resume, CLI status/history, HTTP responses, and browser exports without leaking matched values.
+- Secured local HTTP API with `Host`/`Origin`/`Sec-Fetch-Site` validation, pairing-code + `HttpOnly; SameSite=Strict` + CSRF auth, CSP nonces, rate limiting, and request timeouts.
+- Hardened `index.html` dashboard: removed inline handlers and dynamic `innerHTML`, added Web Crypto SHA-256 verification, explicit offline mode selection, and English default + Turkish toggle.
+- Added `--project <id>` and `--read-only` isolation to MCP server, verified protocol versions (`2024-11-05`, `2025-03-26`), and added `usb_context_update_task`, `usb_context_validate`, `usb_context_update_project`, `usb_context_search`.
+
+### Continuity & Reliability (P1)
+- Added automatic checkpoints on task updates, decisions, and graceful shutdowns, plus optional `context-anything watch <projectId>` and non-destructive `context-anything recover <projectId>`.
+- Enhanced Git preflight to compare repo identity, detached HEAD, staged/unstaged/untracked changes, and bounded working-tree fingerprints on the same commit.
+- Added priority-based context compaction (`--max-chars`) preserving critical/pinned decisions and constraints.
+- Separated Windsurf and Continue adapters; added platform detection, config backup, verification, rollback, and managed agent rule blocks.
+- Added English documentation, threat model, recovery guide, platform matrix, and `node:test` test suite.
