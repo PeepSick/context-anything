@@ -312,7 +312,7 @@ if (isDirect) {
   "lib/schema.mjs": "e2d2b8cb2bc34c9e9f4dadc28bfce09f47ad081e18a8c399e8f520339648653c",
   "lib/git.mjs": "27c9e149eca8cbcef0fa8a74df2bfd85999c3ba1926b86f4c5538edf8ec28cbe",
   "lib/compaction.mjs": "fddf71c88f64653c897c73c38f4c071baa0ca9e11cfa4950f9bf15902e516204",
-  "lib/context-metrics.mjs": "e2b162574efb668e0ce463827fca4b1433a0f0af938e6c154766a79b9b078aa7",
+  "lib/context-metrics.mjs": "fc98f593042da82c64d621184cb28a81df4844eee88851526b4ef93ab710ccae",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
   "README.md": "59058ac732fbc868e98dfb4c3cda8baf19edff82a4e3f926c173b17f71acaa1a",
@@ -7462,14 +7462,25 @@ export function formatContextMetricsLine(metrics, label = null) {
   const opt = formatInteger(m.optimizedContextTokens);
   const saved = formatInteger(m.tokensSaved);
   const pct = Number(m.reductionPercentage) || 0;
-  const pctLabel = pct > 0 ? `-${Math.abs(pct)}%` : pct < 0 ? `+${Math.abs(pct)}%` : '0%';
+  const pctLabel = pct > 0
+    ? `${Math.abs(pct)}% reduction`
+    : pct < 0
+      ? `${Math.abs(pct)}% increase`
+      : '0% reduction';
+  const measurementType = m.measurementType || 'Estimated';
+  const savedLabel = String(measurementType).toLowerCase() === 'estimated' ? 'Estimated Tokens Saved' : 'Tokens Saved';
   const transferLabel = label || m.transferType || 'optimized';
-  return `Context: ~${orig} tokens → ${transferLabel} ~${opt} tokens (${pctLabel}) | Saved: ~${saved} tokens | Size: ${formatKb(m.originalContextSizeKb)} → ${formatKb(m.optimizedContextSizeKb)} | Time: ${round(m.processingTimeMs, 2)} ms | ${m.measurementType || 'Estimated'} | Tokenizer: ${m.tokenizer || 'approxTokens'} | Target model: ${m.targetModel || 'model-agnostic'}`;
+  return `Context: ~${orig} tokens → ${transferLabel} ~${opt} tokens (${pctLabel}) | ${savedLabel}: ~${saved} tokens | Size: ${formatKb(m.originalContextSizeKb)} → ${formatKb(m.optimizedContextSizeKb)} | Time: ${round(m.processingTimeMs, 2)} ms | ${measurementType} | Tokenizer: ${m.tokenizer || 'approxTokens'} | Target model: ${m.targetModel || 'model-agnostic'}`;
 }
 
-// Merge metrics as a nested field and as top-level JSON fields for clients.
+// Merge metrics as nested/top-level JSON fields plus a human-readable summary for MCP/HTTP clients.
 export function withContextMetrics(result, metrics) {
-  return { ...(result || {}), ...metrics, contextMetrics: metrics };
+  return {
+    ...(result || {}),
+    ...metrics,
+    contextMetrics: metrics,
+    metricsSummary: formatContextMetricsLine(metrics, metrics?.transferType)
+  };
 }
 
 ===FILE: lib/platforms.mjs===

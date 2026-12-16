@@ -104,12 +104,23 @@ export function formatContextMetricsLine(metrics, label = null) {
   const opt = formatInteger(m.optimizedContextTokens);
   const saved = formatInteger(m.tokensSaved);
   const pct = Number(m.reductionPercentage) || 0;
-  const pctLabel = pct > 0 ? `-${Math.abs(pct)}%` : pct < 0 ? `+${Math.abs(pct)}%` : '0%';
+  const pctLabel = pct > 0
+    ? `${Math.abs(pct)}% reduction`
+    : pct < 0
+      ? `${Math.abs(pct)}% increase`
+      : '0% reduction';
+  const measurementType = m.measurementType || 'Estimated';
+  const savedLabel = String(measurementType).toLowerCase() === 'estimated' ? 'Estimated Tokens Saved' : 'Tokens Saved';
   const transferLabel = label || m.transferType || 'optimized';
-  return `Context: ~${orig} tokens → ${transferLabel} ~${opt} tokens (${pctLabel}) | Saved: ~${saved} tokens | Size: ${formatKb(m.originalContextSizeKb)} → ${formatKb(m.optimizedContextSizeKb)} | Time: ${round(m.processingTimeMs, 2)} ms | ${m.measurementType || 'Estimated'} | Tokenizer: ${m.tokenizer || 'approxTokens'} | Target model: ${m.targetModel || 'model-agnostic'}`;
+  return `Context: ~${orig} tokens → ${transferLabel} ~${opt} tokens (${pctLabel}) | ${savedLabel}: ~${saved} tokens | Size: ${formatKb(m.originalContextSizeKb)} → ${formatKb(m.optimizedContextSizeKb)} | Time: ${round(m.processingTimeMs, 2)} ms | ${measurementType} | Tokenizer: ${m.tokenizer || 'approxTokens'} | Target model: ${m.targetModel || 'model-agnostic'}`;
 }
 
-// Merge metrics as a nested field and as top-level JSON fields for clients.
+// Merge metrics as nested/top-level JSON fields plus a human-readable summary for MCP/HTTP clients.
 export function withContextMetrics(result, metrics) {
-  return { ...(result || {}), ...metrics, contextMetrics: metrics };
+  return {
+    ...(result || {}),
+    ...metrics,
+    contextMetrics: metrics,
+    metricsSummary: formatContextMetricsLine(metrics, metrics?.transferType)
+  };
 }
