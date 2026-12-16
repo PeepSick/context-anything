@@ -226,8 +226,8 @@ export default function App() {
               ))}
             </ul>
             <p className="mt-6 max-w-xl text-base leading-relaxed text-slate-300 sm:text-lg">
-              Your context belongs to you. Move between AI agents, resume unfinished work and reduce
-              unnecessary context consumption.
+              Your context belongs to you. Move between AI agents, resume unfinished work and keep
+              continuation prompts compact.
             </p>
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-slate-400 sm:text-base">
               Carry tasks, technical decisions, and verified Git checkpoints across Claude Code, Codex,
@@ -335,8 +335,12 @@ export default function App() {
           </div>
           <p className="mt-6 max-w-3xl text-xs leading-relaxed text-slate-500 sm:text-sm">
             Estimated token metrics use a local characters / 4 approximation and can differ from a real model
-            tokenizer; dense content such as JSON may be underestimated. If compaction leaves out a detail, the
-            full project record is available through the{' '}
+            tokenizer. In our benchmark against provider-reported token counts from Claude Code (12 samples with
+            Claude Haiku 5.5; a 4-sample Claude Sonnet 5.5 cross-check showed the same direction), it systematically
+            underestimated real tokens: on average by 33% for pretty JSON, 36% for English prose, 43% for JavaScript
+            code and 53% for Turkish (overall mean absolute error 41%, worst case 54%; real tokens were 1.4–2.2×
+            the estimate). Reduction percentages reflect these estimated counts, not measured provider token usage
+            or cost savings. If compaction leaves out a detail, the full project record is available through the{' '}
             <code className="font-mono text-slate-400">usb_context_get</code> MCP tool (or{' '}
             <code className="font-mono text-slate-400">context-anything export &lt;id&gt; --format json --full</code>{' '}
             in the CLI).
