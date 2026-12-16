@@ -58,7 +58,17 @@ node cli.mjs resume my-app --format prompt --max-chars 12000
 
 Requires **Node.js 20+** and **Git** for repository-aware checkpoints. No database, Docker or external API key is required.
 
-### Option A — Run from source
+### Option A — Install from npm
+
+```bash
+npm install -g @peepsick/context-anything
+context-anything doctor
+
+# Or run it once without installing
+npx @peepsick/context-anything doctor
+```
+
+### Option B — Run from source
 
 ```bash
 git clone https://github.com/PeepSick/context-anything.git
@@ -70,7 +80,7 @@ node cli.mjs status my-app
 
 Replace `/path/to/my-app` with the actual location of your project.
 
-### Option B — Single-file installer
+### Option C — Single-file installer
 
 From the repository root, run:
 
@@ -82,7 +92,7 @@ node cli.mjs doctor
 
 The installer creates a standalone `context-anything/` directory. For existing legacy installations, consult the [upgrade and recovery notes](./usb-context-bridge/RECOVERY.md) before choosing an upgrade path.
 
-> **Package status:** A public npm package has not yet been published. Install from source or the single-file installer for now. Once installed, the CLI provides `context-anything` / `ctxa` aliases alongside the backward-compatible `usb-ctx` command where configured.
+> **Package status:** The package name is `@peepsick/context-anything` (v0.3.0). If the first public release is not yet available, install from source or the single-file installer. The CLI provides `context-anything` / `ctxa` aliases alongside the backward-compatible `usb-ctx` command where configured.
 
 ## How it works
 

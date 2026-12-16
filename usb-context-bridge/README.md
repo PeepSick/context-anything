@@ -10,7 +10,7 @@ Universal, local-first context portability and session continuity for AI agents.
 
 ## Architecture Principles
 
-- **Zero runtime npm dependencies**: pure Node.js ESM (`>=20.0.0` LTS recommended; compatible with `>=18`). The product package has no runtime or dev dependencies; landing-page build tooling lives only in the repository root.
+- **Zero runtime npm dependencies**: pure Node.js ESM (requires Node.js `>=20.0.0`; LTS recommended). The product package has no runtime or dev dependencies; landing-page build tooling lives only in the repository root.
 - **No external infrastructure**: no PostgreSQL, Redis, Docker, cloud account, embedding model, or paid AI API required.
 - **Standalone**: installs and runs independently without requiring USB Plus. Optional host integration is described in [`CONTRACT.md`](./CONTRACT.md).
 - **Local-first storage**: per-project isolated JSON files in `~/.usb-context-bridge/projects/<projectId>.json` with `0600` permissions, interprocess file locking, revision checks, and atomic `fsync` writes. The legacy data-directory name is retained so existing installations keep working without data loss.
@@ -18,12 +18,28 @@ Universal, local-first context portability and session continuity for AI agents.
 ## Quick Start
 
 ```bash
+# Install the CLI globally from npm
+npm install -g @peepsick/context-anything
+context-anything doctor
+
+# Or run it once without installing
+npx @peepsick/context-anything doctor
+
+# Start using it
+ctxa init --name "My App" --repo .
+ctxa checkpoint my-app --agent claude-code --next "Implement auth middleware"
+ctxa resume my-app --format prompt --max-chars 12000
+```
+
+Or run from source without installing:
+
+```bash
 # 1. Start the authenticated local dashboard + HTTP JSON-RPC bridge
 node server.mjs
 # In a second terminal, retrieve the browser pairing code:
 node cli.mjs token
 
-# 2. Or run the CLI directly from a repository checkout (no npm package is published yet)
+# 2. Or run the CLI directly from a repository checkout
 cd usb-context-bridge
 node cli.mjs doctor
 node cli.mjs init --name "My App" --repo .

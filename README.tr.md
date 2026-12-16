@@ -58,7 +58,17 @@ node cli.mjs resume my-app --format prompt --max-chars 12000
 
 **Node.js 20+** ve depo farkındalıklı kontrol noktaları için **Git** gerekir. Veritabanı, Docker veya harici API anahtarı gerekmez.
 
-### Seçenek A — Kaynaktan çalıştır
+### Seçenek A — npm'den kur
+
+```bash
+npm install -g @peepsick/context-anything
+context-anything doctor
+
+# Kurmadan tek seferlik çalıştırın
+npx @peepsick/context-anything doctor
+```
+
+### Seçenek B — Kaynaktan çalıştır
 
 ```bash
 git clone https://github.com/PeepSick/context-anything.git
@@ -70,7 +80,7 @@ node cli.mjs status my-app
 
 `/path/to/my-app` yerine projenin gerçek konumunu yazın.
 
-### Seçenek B — Tek dosyalı kurulum
+### Seçenek C — Tek dosyalı kurulum
 
 Depo kökünden çalıştırın:
 
@@ -82,7 +92,7 @@ node cli.mjs doctor
 
 Kurulum standalone bir `context-anything/` klasörü oluşturur. Mevcut eski kurulumlar için yükseltme yolunu seçmeden önce [yükseltme ve kurtarma notlarına](./usb-context-bridge/RECOVERY.md) bakın.
 
-> **Paket durumu:** Herkese açık bir npm paketi henüz yayınlanmadı. Şimdilik kaynaktan veya tek dosyalı kurulumdan kurun. Kurulduğunda CLI, yapılandırıldığı yerlerde geriye dönük uyumlu `usb-ctx` komutunun yanında `context-anything` / `ctxa` takma adlarını sağlar.
+> **Paket durumu:** Paket adı `@peepsick/context-anything` (v0.3.0). İlk herkese açık sürüm henüz görünmüyorsa kaynaktan veya tek dosyalı kurulumdan kurun. CLI, yapılandırıldığı yerlerde geriye dönük uyumlu `usb-ctx` komutunun yanında `context-anything` / `ctxa` takma adlarını sağlar.
 
 ## Nasıl çalışır
 

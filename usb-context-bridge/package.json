@@ -1,7 +1,8 @@
 {
   "name": "@peepsick/context-anything",
   "version": "0.3.0",
-  "description": "Context Anything: universal, local-first context portability and session continuity for AI agents (Web UI + CLI + MCP) with zero runtime dependencies",
+  "description": "Switch Anything. Continue Everything. Local-first context portability and session continuity for AI agents.",
+  "author": "PeepSick",
   "type": "module",
   "bin": {
     "context-anything": "./cli.mjs",

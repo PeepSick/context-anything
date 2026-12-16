@@ -10,7 +10,7 @@ Yapay zeka ajanları için evrensel, yerel öncelikli bağlam taşınabilirliği
 
 ## Mimari İlkeler
 
-- **Sıfır çalışma zamanı npm bağımlılığı**: saf Node.js ESM (`>=20.0.0` LTS önerilir; `>=18` ile uyumludur). Ürün paketinin çalışma zamanı veya geliştirme bağımlılığı yoktur; tanıtım sayfası derleme araçları yalnızca depo kökündedir.
+- **Sıfır çalışma zamanı npm bağımlılığı**: saf Node.js ESM (Node.js `>=20.0.0` gerekir; LTS önerilir). Ürün paketinin çalışma zamanı veya geliştirme bağımlılığı yoktur; tanıtım sayfası derleme araçları yalnızca depo kökündedir.
 - **Harici altyapı yok**: PostgreSQL, Redis, Docker, bulut hesabı, gömme modeli veya ücretli yapay zeka API'si gerekmez.
 - **Bağımsız**: USB Plus olmadan kurulur ve çalışır. İsteğe bağlı entegrasyon sözleşmesi [`CONTRACT.md`](./CONTRACT.md) içinde açıklanmıştır.
 - **Yerel öncelikli depolama**: proje başına izole JSON dosyaları `~/.usb-context-bridge/projects/<projectId>.json` konumunda `0600` izinleriyle tutulur; süreçler arası kilitleme, revizyon kontrolleri ve atomik `fsync` yazma kullanılır. Eski veri klasörü adı, mevcut kurulumlar veri kaybı olmadan çalışmaya devam etsin diye korunmuştur.
@@ -18,12 +18,28 @@ Yapay zeka ajanları için evrensel, yerel öncelikli bağlam taşınabilirliği
 ## Hızlı Başlangıç
 
 ```bash
+# CLI'yi npm'den global olarak kurun
+npm install -g @peepsick/context-anything
+context-anything doctor
+
+# Kurmadan tek seferlik çalıştırın
+npx @peepsick/context-anything doctor
+
+# Kullanmaya başlayın
+ctxa init --name "Uygulamam" --repo .
+ctxa checkpoint uygulamam --agent claude-code --next "Kimlik doğrulama ara yazılımını ekle"
+ctxa resume uygulamam --format prompt --max-chars 12000
+```
+
+Veya kurulum yapmadan kaynaktan çalıştırın:
+
+```bash
 # 1. Kimlik doğrulamalı yerel dashboard ve HTTP JSON-RPC köprüsünü başlatın
 node server.mjs
 # İkinci terminalde tarayıcı eşleştirme kodunu alın:
 node cli.mjs token
 
-# 2. Veya CLI'yi doğrudan depo checkout'undan çalıştırın (henüz npm paketi yayınlanmadı)
+# 2. Veya CLI'yi doğrudan depo checkout'undan çalıştırın
 cd usb-context-bridge
 node cli.mjs doctor
 node cli.mjs init --name "Uygulamam" --repo .

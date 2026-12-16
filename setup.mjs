@@ -302,7 +302,7 @@ if (isDirect) {
 /*__USB_BUNDLE_START_V3__
 ===FILE: __MANIFEST__.json===
 {
-  "package.json": "1b7057153e90b73baea0ebfd4f2aaf87dc01adac1b35c94d12db965f20e3d949",
+  "package.json": "0986bb037c8be74ae09c60302086b0e4555001aee077f9be9a31c7f4d7fe6ccd",
   "core.mjs": "6d95c2cd3c8f3544207150cd3b092899eed69b43a4ffcd92cc013ed924852607",
   "cli.mjs": "97c1098aa674c4304a725e725ec4a022e38bf808c543085ec150422fc7d3fc12",
   "server.mjs": "a2cbaf0fecd8cc2b4df27edd671f443f41c76c2b25fa97f0d00b4706c2a3265e",
@@ -315,8 +315,8 @@ if (isDirect) {
   "lib/context-metrics.mjs": "e2b162574efb668e0ce463827fca4b1433a0f0af938e6c154766a79b9b078aa7",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
-  "README.md": "de9ec97dd7ac27f2bcbd922f757df775c40f39ca70adc07e62fc88afe04b264c",
-  "README.tr.md": "f35537c528dc997cbec8d9c1ffedba1f760364dfdbc4289893a125f1f39e5c8e",
+  "README.md": "59058ac732fbc868e98dfb4c3cda8baf19edff82a4e3f926c173b17f71acaa1a",
+  "README.tr.md": "e45d6451d03c8b787209086a834cee9555cd53c3b2ea208de642635e22b5019b",
   "USAGE.md": "fbcdac6793f0aca96ccb6cce979ed9ef77e58446ae832c8159d4b8461b58b9a0",
   "SECURITY.md": "af3d0688959e686570fbeb9a143439f3090e16fb5c61d1ae47aa76aa7b11634d",
   "CHANGELOG.md": "719f1a36ab8a3b6624f7bcc9ddb2826289ed7cebb029c5ae47ca17d9d8627f1b",
@@ -330,7 +330,8 @@ if (isDirect) {
 {
   "name": "@peepsick/context-anything",
   "version": "0.3.0",
-  "description": "Context Anything: universal, local-first context portability and session continuity for AI agents (Web UI + CLI + MCP) with zero runtime dependencies",
+  "description": "Switch Anything. Continue Everything. Local-first context portability and session continuity for AI agents.",
+  "author": "PeepSick",
   "type": "module",
   "bin": {
     "context-anything": "./cli.mjs",
@@ -7914,7 +7915,7 @@ Universal, local-first context portability and session continuity for AI agents.
 
 ## Architecture Principles
 
-- **Zero runtime npm dependencies**: pure Node.js ESM (`>=20.0.0` LTS recommended; compatible with `>=18`). The product package has no runtime or dev dependencies; landing-page build tooling lives only in the repository root.
+- **Zero runtime npm dependencies**: pure Node.js ESM (requires Node.js `>=20.0.0`; LTS recommended). The product package has no runtime or dev dependencies; landing-page build tooling lives only in the repository root.
 - **No external infrastructure**: no PostgreSQL, Redis, Docker, cloud account, embedding model, or paid AI API required.
 - **Standalone**: installs and runs independently without requiring USB Plus. Optional host integration is described in [`CONTRACT.md`](./CONTRACT.md).
 - **Local-first storage**: per-project isolated JSON files in `~/.usb-context-bridge/projects/<projectId>.json` with `0600` permissions, interprocess file locking, revision checks, and atomic `fsync` writes. The legacy data-directory name is retained so existing installations keep working without data loss.
@@ -7922,12 +7923,28 @@ Universal, local-first context portability and session continuity for AI agents.
 ## Quick Start
 
 ```bash
+# Install the CLI globally from npm
+npm install -g @peepsick/context-anything
+context-anything doctor
+
+# Or run it once without installing
+npx @peepsick/context-anything doctor
+
+# Start using it
+ctxa init --name "My App" --repo .
+ctxa checkpoint my-app --agent claude-code --next "Implement auth middleware"
+ctxa resume my-app --format prompt --max-chars 12000
+```
+
+Or run from source without installing:
+
+```bash
 # 1. Start the authenticated local dashboard + HTTP JSON-RPC bridge
 node server.mjs
 # In a second terminal, retrieve the browser pairing code:
 node cli.mjs token
 
-# 2. Or run the CLI directly from a repository checkout (no npm package is published yet)
+# 2. Or run the CLI directly from a repository checkout
 cd usb-context-bridge
 node cli.mjs doctor
 node cli.mjs init --name "My App" --repo .
@@ -7978,7 +7995,7 @@ Yapay zeka ajanları için evrensel, yerel öncelikli bağlam taşınabilirliği
 
 ## Mimari İlkeler
 
-- **Sıfır çalışma zamanı npm bağımlılığı**: saf Node.js ESM (`>=20.0.0` LTS önerilir; `>=18` ile uyumludur). Ürün paketinin çalışma zamanı veya geliştirme bağımlılığı yoktur; tanıtım sayfası derleme araçları yalnızca depo kökündedir.
+- **Sıfır çalışma zamanı npm bağımlılığı**: saf Node.js ESM (Node.js `>=20.0.0` gerekir; LTS önerilir). Ürün paketinin çalışma zamanı veya geliştirme bağımlılığı yoktur; tanıtım sayfası derleme araçları yalnızca depo kökündedir.
 - **Harici altyapı yok**: PostgreSQL, Redis, Docker, bulut hesabı, gömme modeli veya ücretli yapay zeka API'si gerekmez.
 - **Bağımsız**: USB Plus olmadan kurulur ve çalışır. İsteğe bağlı entegrasyon sözleşmesi [`CONTRACT.md`](./CONTRACT.md) içinde açıklanmıştır.
 - **Yerel öncelikli depolama**: proje başına izole JSON dosyaları `~/.usb-context-bridge/projects/<projectId>.json` konumunda `0600` izinleriyle tutulur; süreçler arası kilitleme, revizyon kontrolleri ve atomik `fsync` yazma kullanılır. Eski veri klasörü adı, mevcut kurulumlar veri kaybı olmadan çalışmaya devam etsin diye korunmuştur.
@@ -7986,12 +8003,28 @@ Yapay zeka ajanları için evrensel, yerel öncelikli bağlam taşınabilirliği
 ## Hızlı Başlangıç
 
 ```bash
+# CLI'yi npm'den global olarak kurun
+npm install -g @peepsick/context-anything
+context-anything doctor
+
+# Kurmadan tek seferlik çalıştırın
+npx @peepsick/context-anything doctor
+
+# Kullanmaya başlayın
+ctxa init --name "Uygulamam" --repo .
+ctxa checkpoint uygulamam --agent claude-code --next "Kimlik doğrulama ara yazılımını ekle"
+ctxa resume uygulamam --format prompt --max-chars 12000
+```
+
+Veya kurulum yapmadan kaynaktan çalıştırın:
+
+```bash
 # 1. Kimlik doğrulamalı yerel dashboard ve HTTP JSON-RPC köprüsünü başlatın
 node server.mjs
 # İkinci terminalde tarayıcı eşleştirme kodunu alın:
 node cli.mjs token
 
-# 2. Veya CLI'yi doğrudan depo checkout'undan çalıştırın (henüz npm paketi yayınlanmadı)
+# 2. Veya CLI'yi doğrudan depo checkout'undan çalıştırın
 cd usb-context-bridge
 node cli.mjs doctor
 node cli.mjs init --name "Uygulamam" --repo .

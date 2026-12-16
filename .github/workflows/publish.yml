@@ -1,0 +1,80 @@
+name: Publish to npm and GitHub Release
+
+# Tag-triggered release workflow for `@peepsick/context-anything`.
+# A single push of a version tag (for example `v0.3.0`) must match package.json and
+# produces both the npm package and the GitHub Release from the same source commit/tag.
+# DO NOT create or push the tag until the owner explicitly approves publishing.
+#
+# npm Trusted Publishing (OIDC) is used instead of a long-lived npm token.
+# Before the first run, configure the package's Trusted Publisher in npmjs.com:
+#   Provider: GitHub Actions
+#   Owner: PeepSick, Repository: context-anything, Workflow: publish.yml
+# Provenance and Trusted Publishing require a PUBLIC GitHub repository. While
+# PeepSick/context-anything is private, this workflow cannot publish; switch the
+# repository to public and enable private vulnerability reporting first.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write # create the GitHub Release for the same tag
+  id-token: write # npm Trusted Publishing / provenance OIDC attestation
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: usb-context-bridge
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Ensure npm supports Trusted Publishing
+        run: npm install -g npm@latest
+
+      - name: Verify tag matches package version and package is publishable
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          PKG="$(node -p "require('./package.json').version")"
+          NAME="$(node -p "require('./package.json').name")"
+          if [ "$TAG" != "$PKG" ]; then
+            echo "Tag v$TAG does not match package version $PKG" >&2
+            exit 1
+          fi
+          if [ "$NAME" != "@peepsick/context-anything" ]; then
+            echo "Unexpected package name: $NAME" >&2
+            exit 1
+          fi
+
+      - name: Test and verify package contents
+        run: |
+          node --test test/*.test.mjs
+          npm pack --dry-run
+
+      - name: Publish with trusted publishing and provenance
+        run: npm publish --provenance --access public
+
+      - name: Create GitHub Release for the same tag
+        working-directory: .
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TARBALL="$(ls context-anything-*.tgz usb-context-bridge/context-anything-*.tgz 2>/dev/null | head -1 || true)"
+          if [ -z "$TARBALL" ]; then
+            TARBALL="$(cd usb-context-bridge && npm pack --silent)"
+            TARBALL="usb-context-bridge/$TARBALL"
+          fi
+          gh release create "$GITHUB_REF_NAME" "$TARBALL" \
+            --title "Context Anything $GITHUB_REF_NAME" \
+            --generate-notes \
+            --verify-tag
