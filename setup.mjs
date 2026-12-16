@@ -303,7 +303,7 @@ if (isDirect) {
 ===FILE: __MANIFEST__.json===
 {
   "package.json": "0986bb037c8be74ae09c60302086b0e4555001aee077f9be9a31c7f4d7fe6ccd",
-  "core.mjs": "dd20eace86fe271661b31cc35fd1cdad0de5aeee391745c641f8b78e1244371b",
+  "core.mjs": "1afb9d996b38d8b476bda8c9672efb29a7997affb352c783c362df16edd9b001",
   "cli.mjs": "642e38483aea291dd130edbcd3c85581582d9c9b864835124049d2de3ce8e83c",
   "server.mjs": "923ff4642a849beab18290a395389f4a33632a888bbbe9e0ff306fe3d171d175",
   "index.html": "8ef809ad4b412ef90901135dd22083e6b981362112f09b1fc67dc7c2306c0c5f",
@@ -683,6 +683,9 @@ export function updateProjectFields(projectId, patch = {}, { expectedRevision = 
     }
     if (patch.taskState && typeof patch.taskState === 'object') {
       updated.taskState = applyTaskPatch(cur.taskState, patch.taskState, sourceAgent);
+      if (Array.isArray(updated.taskState.verificationEvidence)) {
+        updated.taskState.verificationEvidence = retainEvidenceOrArchive(safeId, updated.taskState.verificationEvidence, 'project-update-evidence-cap');
+      }
     }
     if (patch.workingState && typeof patch.workingState === 'object') {
       updated.workingState = { ...cur.workingState, ...patch.workingState };
@@ -773,7 +776,7 @@ function applyTaskPatch(curTask, patch, sourceAgent) {
         summary: patch.evidence.summary || '',
         verificationStatus: patch.evidence.verificationStatus || 'AGENT_REPORTED'
       }
-    ].slice(-50);
+    ];
   }
   next.lastUpdateSource = sourceAgent || patch.assignedAgent || next.lastUpdateSource || 'agent';
   next.lastUpdateTimestamp = now;
@@ -789,10 +792,11 @@ export function updateTaskState(projectId, patch = {}, { expectedRevision = null
     checkRevision(project, expectedRevision);
 
     if (newTask && project.taskState?.objective) {
-      project.taskHistory = [
+      const nextHistory = [
         ...(project.taskHistory || []),
         { ...structuredClone(project.taskState), archivedAt: new Date().toISOString() }
-      ].slice(-50);
+      ];
+      project.taskHistory = retainTaskHistoryOrArchive(safeId, nextHistory, 'task-history-cap');
       project.taskState = {
         ...createEmptyProject({ projectId: safeId, name: project.name }).taskState,
         assignedAgent: sourceAgent || 'agent'
@@ -800,6 +804,9 @@ export function updateTaskState(projectId, patch = {}, { expectedRevision = null
     }
 
     project.taskState = applyTaskPatch(project.taskState, patch, sourceAgent);
+    if (Array.isArray(project.taskState.verificationEvidence)) {
+      project.taskState.verificationEvidence = retainEvidenceOrArchive(safeId, project.taskState.verificationEvidence, 'task-evidence-cap');
+    }
 
     if (patch.testResult) {
       const git = project.projectContext?.repoPath
@@ -879,6 +886,59 @@ function archiveDroppedCheckpoints(projectId, dropped, reason = 'auto-retention'
 function retainCheckpointsOrArchive(projectId, checkpoints, policy, reason = 'auto-retention') {
   const { kept, dropped } = splitCheckpointRetention(checkpoints, policy);
   if (dropped.length > 0) archiveDroppedCheckpoints(projectId, dropped, reason);
+  return kept;
+}
+
+function splitOldestOverLimit(records, limit) {
+  const items = Array.isArray(records) ? records : [];
+  if (items.length <= limit) return { kept: items, dropped: [] };
+  return { kept: items.slice(-limit), dropped: items.slice(0, items.length - limit) };
+}
+
+function archiveDroppedHistoryRecords(projectId, { archiveType, fieldName, dropped, reason }) {
+  if (!dropped || dropped.length === 0) return null;
+  const safeId = validateProjectId(projectId);
+  const { backupsDir } = ensureDirs();
+  const ts = new Date().toISOString().replace(/[:.]/g, '-');
+  const archive = {
+    archiveType,
+    archiveVersion: 1,
+    projectId: safeId,
+    archivedAt: new Date().toISOString(),
+    reason,
+    recordCount: dropped.length,
+    [fieldName]: dropped
+  };
+  assertNoSecrets(archive, archiveType);
+  const suffix = archiveType === 'verification-evidence-archive' ? 'evidence-archive' : 'task-history-archive';
+  const target = safePathWithin(backupsDir, `${safeId}.${ts}.${crypto.randomBytes(2).toString('hex')}.${suffix}.json`);
+  atomicWriteJson(target, archive);
+  return target;
+}
+
+function retainEvidenceOrArchive(projectId, evidence, reason = 'verification-evidence-cap') {
+  const { kept, dropped } = splitOldestOverLimit(evidence, 50);
+  if (dropped.length > 0) {
+    archiveDroppedHistoryRecords(projectId, {
+      archiveType: 'verification-evidence-archive',
+      fieldName: 'verificationEvidence',
+      dropped,
+      reason
+    });
+  }
+  return kept;
+}
+
+function retainTaskHistoryOrArchive(projectId, history, reason = 'task-history-cap') {
+  const { kept, dropped } = splitOldestOverLimit(history, 50);
+  if (dropped.length > 0) {
+    archiveDroppedHistoryRecords(projectId, {
+      archiveType: 'task-history-archive',
+      fieldName: 'taskHistory',
+      dropped,
+      reason
+    });
+  }
   return kept;
 }
 
