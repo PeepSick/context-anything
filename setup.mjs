@@ -306,7 +306,7 @@ if (isDirect) {
   "core.mjs": "6d95c2cd3c8f3544207150cd3b092899eed69b43a4ffcd92cc013ed924852607",
   "cli.mjs": "97c1098aa674c4304a725e725ec4a022e38bf808c543085ec150422fc7d3fc12",
   "server.mjs": "a2cbaf0fecd8cc2b4df27edd671f443f41c76c2b25fa97f0d00b4706c2a3265e",
-  "index.html": "c15cccbb162815ff880c7f80f5337a3ca868727a46840591251ef31d89f840ac",
+  "index.html": "ff01ad66bd1e97da90e292057bdf9762b912cb5418370626f7413eb966bab557",
   "lib/security.mjs": "3504a7ec4bcd63b5faad55d032f7ea682e6d2a6785f53acdf702c5c3d3bc86cc",
   "lib/lock.mjs": "141891e3d48ac7192c6ef945a97a1deac68c967192151a5ef8ff8d340e9003a9",
   "lib/schema.mjs": "e2d2b8cb2bc34c9e9f4dadc28bfce09f47ad081e18a8c399e8f520339648653c",
@@ -315,8 +315,8 @@ if (isDirect) {
   "lib/context-metrics.mjs": "e2b162574efb668e0ce463827fca4b1433a0f0af938e6c154766a79b9b078aa7",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
-  "README.md": "331fd33e77a4ca5c73e3a37c70af298cb1ec35dc2fb2e09ab8f9bc0425bcb14a",
-  "README.tr.md": "bfb8a8fc6c2a4f1c30e5724a82d46d30a0012cbd89f84a9b1837db1c213c3166",
+  "README.md": "de9ec97dd7ac27f2bcbd922f757df775c40f39ca70adc07e62fc88afe04b264c",
+  "README.tr.md": "f35537c528dc997cbec8d9c1ffedba1f760364dfdbc4289893a125f1f39e5c8e",
   "USAGE.md": "fbcdac6793f0aca96ccb6cce979ed9ef77e58446ae832c8159d4b8461b58b9a0",
   "SECURITY.md": "af3d0688959e686570fbeb9a143439f3090e16fb5c61d1ae47aa76aa7b11634d",
   "CHANGELOG.md": "719f1a36ab8a3b6624f7bcc9ddb2826289ed7cebb029c5ae47ca17d9d8627f1b",
@@ -3839,6 +3839,38 @@ if (isDirectRun) {
     .project-list { display: flex; flex-direction: column; gap: 8px; }
     .auth-error { color: var(--err); margin-bottom: 10px; }
     .rationale { font-size: 13px; margin-top: 4px; }
+    .metrics-card {
+      background: linear-gradient(135deg, rgba(18, 24, 38, 0.98), rgba(23, 32, 51, 0.92));
+      border-color: rgba(59, 130, 246, 0.38);
+      box-shadow: 0 14px 40px rgba(2, 6, 23, 0.3);
+    }
+    .metrics-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+    .metrics-brand { display: flex; align-items: center; gap: 9px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+    .metrics-logo { height: 24px; width: auto; display: block; }
+    .metrics-live { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: #6ee7b7; }
+    .metrics-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 10px rgba(16, 185, 129, 0.75); }
+    .metrics-live.measuring { color: #fcd34d; }
+    .metrics-live.measuring .metrics-live-dot { background: var(--warn); box-shadow: 0 0 10px rgba(245, 158, 11, 0.75); }
+    .metrics-live.error { color: #fca5a5; }
+    .metrics-live.error .metrics-live-dot { background: var(--err); box-shadow: none; }
+    .metrics-live.offline { color: var(--muted); }
+    .metrics-live.offline .metrics-live-dot { background: var(--muted); box-shadow: none; }
+    .metrics-title { margin: 0; font-size: 21px; line-height: 1.2; letter-spacing: -0.02em; }
+    .metrics-sub { margin: 5px 0 0; font-size: 12px; color: var(--muted); }
+    .metrics-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
+    .metric-tile { min-width: 0; padding: 12px 13px; border: 1px solid var(--border); border-radius: 10px; background: rgba(8, 11, 17, 0.62); }
+    .metric-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
+    .metric-value { margin-top: 6px; font-size: 23px; line-height: 1.15; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .metric-value.metric-text { font-size: 13px; line-height: 1.45; font-weight: 600; }
+    .metric-note { margin-top: 5px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+    .metric-tile.saved .metric-value { color: #6ee7b7; }
+    .metric-tile.saved.negative .metric-value,
+    .metric-tile.negative .metric-value { color: #fca5a5; }
+    .metric-tile.type .metric-value { color: #7dd3fc; }
+    .metric-tile.type.exact .metric-value { color: #6ee7b7; }
+    .metrics-method { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 11px; line-height: 1.55; color: var(--muted); overflow-wrap: anywhere; }
+    @media (max-width: 900px) { .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 560px) { .metrics-grid { grid-template-columns: 1fr; } }
     .toast.err { border-color: var(--err); }
   </style>
 </head>
@@ -3947,6 +3979,66 @@ if (isDirectRun) {
     </div>
 
     <section id="tab-resume">
+      <div class="card metrics-card" id="transferMetricsCard" aria-live="polite">
+        <div class="metrics-head">
+          <div class="metrics-brand">
+            <img id="metricsLogo" class="metrics-logo" alt="Context Anything" />
+            <span>Context Anything</span>
+          </div>
+          <span class="metrics-live measuring" id="metricsLive"><span class="metrics-live-dot"></span><span id="metricsLiveText">Waiting for first transfer</span></span>
+        </div>
+        <h2 class="metrics-title">Real-Time Context Transfer Metrics</h2>
+        <p class="metrics-sub" id="metricsSub">Free · Unlimited · Updates live after each transfer</p>
+        <div class="metrics-grid" id="metricsGrid">
+          <div class="metric-tile">
+            <div class="metric-label">Original Context Tokens</div>
+            <div class="metric-value" id="mOrigTokens">—</div>
+            <div class="metric-note">estimated tokens</div>
+          </div>
+          <div class="metric-tile">
+            <div class="metric-label">Optimized Context Tokens</div>
+            <div class="metric-value" id="mOptTokens">—</div>
+            <div class="metric-note">estimated tokens</div>
+          </div>
+          <div class="metric-tile saved" id="mSavedTile">
+            <div class="metric-label">Tokens Saved</div>
+            <div class="metric-value" id="mTokensSaved">—</div>
+            <div class="metric-note" id="mTokensSavedNote">tokens</div>
+          </div>
+          <div class="metric-tile" id="mReductionTile">
+            <div class="metric-label">Reduction Percentage</div>
+            <div class="metric-value" id="mReduction">—</div>
+            <div class="metric-note" id="mReductionNote">reduction</div>
+          </div>
+          <div class="metric-tile">
+            <div class="metric-label">Original Context Size (KB)</div>
+            <div class="metric-value" id="mOrigSize">—</div>
+            <div class="metric-note">serialized project</div>
+          </div>
+          <div class="metric-tile">
+            <div class="metric-label">Optimized Context Size (KB)</div>
+            <div class="metric-value" id="mOptSize">—</div>
+            <div class="metric-note">optimized output</div>
+          </div>
+          <div class="metric-tile">
+            <div class="metric-label">Processing Time (ms)</div>
+            <div class="metric-value" id="mProcessingTime">—</div>
+            <div class="metric-note">measured locally</div>
+          </div>
+          <div class="metric-tile">
+            <div class="metric-label">Tokenizer / Target Model</div>
+            <div class="metric-value metric-text" id="mTokenizer">—</div>
+            <div class="metric-note" id="mTargetModel">Target model: —</div>
+          </div>
+          <div class="metric-tile type" id="mTypeTile">
+            <div class="metric-label">Measurement Type</div>
+            <div class="metric-value" id="mMeasurementType">—</div>
+            <div class="metric-note" id="mMeasurementNote">same estimator both sides</div>
+          </div>
+        </div>
+        <div class="metrics-method" id="metricsMethod">Connect to the local server to measure the current transfer. Measurements are local; no network call is made for measurement.</div>
+      </div>
+
       <div class="card">
         <h3>
           <span id="lblPreflightTitle">Live Verification &amp; Preflight</span>
@@ -4189,6 +4281,7 @@ if (isDirectRun) {
   let previewMode = 'prompt';
   let selectSeq = 0;
   let pendingImportPkg = null;
+  let metricsSeq = 0;
 
   const $ = (id) => document.getElementById(id);
 
@@ -4203,6 +4296,114 @@ if (isDirectRun) {
     el.classList.remove('hidden');
     clearTimeout(toast._t);
     toast._t = setTimeout(() => el.classList.add('hidden'), 4000);
+  }
+
+  // Real-Time Context Transfer Metrics (display-only; values come from server contextMetrics)
+  function setMetricsStatus(state, text) {
+    const el = $('metricsLive');
+    if (!el) return;
+    el.className = 'metrics-live' + (state ? ' ' + state : '');
+    $('metricsLiveText').textContent = text;
+  }
+
+  function resetMetricsValues(note) {
+    ['mOrigTokens', 'mOptTokens', 'mTokensSaved', 'mReduction', 'mOrigSize', 'mOptSize', 'mProcessingTime', 'mTokenizer', 'mMeasurementType'].forEach((id) => {
+      $(id).textContent = '—';
+    });
+    $('mSavedTile').classList.remove('negative');
+    $('mReductionTile').classList.remove('negative');
+    $('mTypeTile').classList.remove('exact');
+    $('mTokensSavedNote').textContent = 'tokens';
+    $('mReductionNote').textContent = 'reduction';
+    $('mTargetModel').textContent = 'Target model: —';
+    $('mMeasurementNote').textContent = 'same estimator both sides';
+    $('metricsMethod').textContent = note || 'Connect to the local server to measure the current transfer.';
+  }
+
+  function beginMetricsRequest() {
+    const seq = ++metricsSeq;
+    setMetricsStatus('measuring', 'Measuring…');
+    $('metricsSub').textContent = 'Free · Unlimited · Measuring the current transfer…';
+    resetMetricsValues('Measuring the current transfer locally…');
+    return seq;
+  }
+
+  function showMetricsUnavailable(reason, state = 'error') {
+    metricsSeq += 1;
+    setMetricsStatus(state, state === 'offline' ? 'Offline' : 'Unavailable');
+    $('metricsSub').textContent = 'Free · Unlimited · Metrics unavailable';
+    resetMetricsValues(reason);
+  }
+
+  function formatMetricInt(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '—';
+    return Math.round(n).toLocaleString('en-US');
+  }
+
+  function formatMetricSignedInt(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '—';
+    const abs = Math.abs(Math.round(n)).toLocaleString('en-US');
+    return n > 0 ? `+${abs}` : n < 0 ? `-${abs}` : '0';
+  }
+
+  function formatMetricKb(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '—';
+    return `${n.toFixed(1)} KB`;
+  }
+
+  function formatMetricMs(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '—';
+    return `${n.toFixed(2)} ms`;
+  }
+
+  function renderMetrics(m) {
+    if (!m) return;
+    $('mOrigTokens').textContent = formatMetricInt(m.originalContextTokens);
+    $('mOptTokens').textContent = formatMetricInt(m.optimizedContextTokens);
+
+    const saved = Number(m.tokensSaved);
+    const savedNegative = Number.isFinite(saved) && saved < 0;
+    $('mTokensSaved').textContent = formatMetricSignedInt(saved);
+    $('mSavedTile').classList.toggle('negative', savedNegative);
+    $('mTokensSavedNote').textContent = savedNegative ? 'tokens (context grew)' : 'tokens saved';
+
+    const pct = Number(m.reductionPercentage);
+    let pctText = '—';
+    let pctNote = 'reduction';
+    if (Number.isFinite(pct)) {
+      if (pct > 0) { pctText = `-${Math.abs(pct).toFixed(1)}%`; pctNote = 'reduction'; }
+      else if (pct < 0) { pctText = `+${Math.abs(pct).toFixed(1)}%`; pctNote = 'increase'; }
+      else { pctText = '0.0%'; pctNote = 'no change'; }
+    }
+    $('mReduction').textContent = pctText;
+    $('mReductionNote').textContent = pctNote;
+    $('mReductionTile').classList.toggle('negative', Number.isFinite(pct) && pct < 0);
+
+    $('mOrigSize').textContent = formatMetricKb(m.originalContextSizeKb);
+    $('mOptSize').textContent = formatMetricKb(m.optimizedContextSizeKb);
+    $('mProcessingTime').textContent = formatMetricMs(m.processingTimeMs);
+    $('mTokenizer').textContent = m.tokenizer || '—';
+    $('mTargetModel').textContent = `Target model: ${m.targetModel || 'model-agnostic'}`;
+
+    const type = m.measurementType || 'Estimated';
+    const isExact = /^exact$/i.test(type);
+    $('mMeasurementType').textContent = type;
+    $('mTypeTile').classList.toggle('exact', isExact);
+    $('mMeasurementNote').textContent = isExact ? 'model tokenizer' : 'no model tokenizer bundled';
+
+    $('metricsSub').textContent = `Transfer: ${m.transferType || '—'} · Free · Unlimited · Updates live after each transfer`;
+    $('metricsMethod').textContent = m.measurementMethod ? `How measured: ${m.measurementMethod}` : 'How measured: —';
+    setMetricsStatus('live', 'Live · Updated');
+  }
+
+  function applyMetrics(metrics, seq) {
+    if (!metrics || (seq !== undefined && seq !== metricsSeq)) return false;
+    renderMetrics(metrics);
+    return true;
   }
 
   function sanitizeObject(val, depth = 0) {
@@ -4290,6 +4491,8 @@ if (isDirectRun) {
   }
 
   async function init() {
+    const brandLogo = document.querySelector('.brand-logo');
+    if (brandLogo) $('metricsLogo').src = brandLogo.getAttribute('src') || '';
     bindEvents();
     try {
       const health = await api('/api/health');
@@ -4332,6 +4535,7 @@ if (isDirectRun) {
     $('authGate').classList.add('hidden');
     $('connBadge').textContent = t('connOffline');
     $('connBadge').className = 'badge warn';
+    showMetricsUnavailable('Metrics unavailable in browser-only mode. Start server.mjs to measure transfers.', 'offline');
     renderMcpSnippets();
     loadProjects();
   }
@@ -4410,10 +4614,12 @@ if (isDirectRun) {
     activeId = id;
     renderProjectList();
     if (!offlineMode) {
+      const metricsRequest = beginMetricsRequest();
       const res = await api(`/api/projects/${encodeURIComponent(id)}`);
       if (seq !== selectSeq) return; // Prevent stale async response overwrite
       activeProject = res.project;
       activeRecon = res.reconciliation;
+      applyMetrics(res.contextMetrics, metricsRequest);
     } else {
       activeProject = lsLoadAll()[id] || null;
       activeRecon = {
@@ -4421,6 +4627,7 @@ if (isDirectRun) {
         notes: ['Browser-only mode cannot inspect local Git repositories.'],
         liveGit: { available: false }
       };
+      showMetricsUnavailable('Metrics unavailable in browser-only mode. Start server.mjs to measure transfers.', 'offline');
     }
     fillForms();
     renderPreview();
@@ -4656,17 +4863,20 @@ if (isDirectRun) {
     const nextAction = $('quickNext').value.trim();
     const label = $('quickLabel').value.trim();
     const protect = $('quickProtect').checked;
+    let metricsRequest = null;
     try {
       const findings = scanSecretsClient({ sourceAgent, nextAction, label });
       if (findings.length) throw new Error(`Blocked: secret detected (${findings.join(', ')})`);
 
       if (!offlineMode) {
+        metricsRequest = beginMetricsRequest();
         const res = await api(`/api/projects/${encodeURIComponent(activeId)}/checkpoint`, {
           method: 'POST',
           body: JSON.stringify({ sourceAgent, nextAction, label, isProtected: protect, summary: nextAction || 'Quick checkpoint' })
         });
         activeProject = res.project;
         activeRecon = res.reconciliation;
+        applyMetrics(res.contextMetrics, metricsRequest);
       } else {
         const all = lsLoadAll();
         const prev = activeProject.checkpoints?.[activeProject.checkpoints.length - 1] || null;
@@ -4695,6 +4905,7 @@ if (isDirectRun) {
       renderPreview();
       toast(t('cpSaved'));
     } catch (err) {
+      if (!offlineMode && metricsRequest !== null) showMetricsUnavailable('Measurement unavailable for this checkpoint.');
       toast(err.message, true);
     }
   }
@@ -4751,9 +4962,11 @@ if (isDirectRun) {
     const full = $('chkFullBackup').checked;
     const maxChars = Number($('maxCharsInput').value || 12000);
     if (!offlineMode) {
+      const metricsRequest = beginMetricsRequest();
       const res = await api(
         `/api/projects/${encodeURIComponent(activeId)}/export?format=${encodeURIComponent(format)}&full=${full}&maxChars=${maxChars}`
       );
+      applyMetrics(res.contextMetrics, metricsRequest);
       return typeof res.output === 'string' ? res.output : JSON.stringify(res.output, null, 2);
     }
     const p = activeProject;
@@ -4798,6 +5011,7 @@ if (isDirectRun) {
       $('exportPreview').textContent = await getExport(previewMode);
     } catch (err) {
       $('exportPreview').textContent = `BLOCKED: ${err.message}`;
+      if (!offlineMode) showMetricsUnavailable('Measurement unavailable for this transfer.');
     }
   }
 
@@ -7741,6 +7955,12 @@ Examples below use `context-anything`; the short alias is `ctxa`, and `usb-ctx` 
 - **Project-Scoped MCP Isolation**: MCP stdio prefers `--project <id>` isolation (`node server.mjs --mcp --project <id> [--read-only]`) and refuses implicit global access unless `--allow-global` is explicitly selected.
 - **Advisory Rules (No Auto Hooks)**: Managed instruction blocks (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) are advisory only; native automatic session capture and client lifecycle hooks are not implemented or verified.
 
+## Real-Time Context Transfer Metrics
+
+Every CLI transfer, MCP response, HTTP export/checkpoint response and dashboard transfer reports: Original Context Tokens, Optimized Context Tokens, Tokens Saved, Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model and Measurement Type.
+
+Counts are currently **Estimated**: both original and optimized context use the same local `approxTokens` estimator (`ceil(characters / 4)` after normalizing CRLF/CR line endings), because no model tokenizer is bundled in the zero-dependency package. Measurement is local and offline with no external network call or paid API; negative savings are shown as measured and are not presented as API-cost savings.
+
 ## License
 
 MIT. See [LICENSE](./LICENSE).
@@ -7798,6 +8018,12 @@ Aşağıdaki örnekler `context-anything` kullanır; kısa diğer ad `ctxa`, esk
 - **Akıllı Bağlam Sıkıştırma**: Hedefleri, güvenlik kısıtlarını, aktif görevleri, kritik/sabitlenmiş kararları, engelleri ve doğrulanmış çalışma durumunu `--max-chars` bütçesi içinde önceliklendirir.
 - **Proje Kapsamlı MCP İzolasyonu**: MCP stdio `--project <id>` izolasyonunu tercih eder (`node server.mjs --mcp --project <id> [--read-only]`); `--allow-global` açıkça seçilmedikçe örtük genel erişimi reddeder.
 - **Tavsiye Niteliğinde Kurallar (Otomatik Kanca Yok)**: Yönetilen talimat blokları (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) yalnızca tavsiyedir; yerel otomatik oturum yakalama ve istemci yaşam döngüsü kancaları uygulanmamış ve doğrulanmamıştır.
+
+## Real-Time Context Transfer Metrics
+
+Her CLI aktarımı, MCP yanıtı, HTTP dışa aktarma/checkpoint yanıtı ve panel aktarımı şu metrikleri gösterir: Original Context Tokens, Optimized Context Tokens, Tokens Saved, Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model ve Measurement Type.
+
+Sayımlar şimdilik **Estimated** olarak işaretlenir: orijinal ve optimize bağlam aynı yerel `approxTokens` tahmin edicisiyle ölçülür (`ceil(karakter sayısı / 4)`, CRLF/CR satır sonları normalize edilerek); çünkü sıfır bağımlılıklı pakette model tokenizer'ı yoktur. Ölçüm yerel ve çevrimdışıdır; harici ağ çağrısı veya ücretli API kullanılmaz. Negatif tasarruf olduğu gibi gösterilir ve API maliyet tasarrufu olarak sunulmaz.
 
 ## Lisans
 

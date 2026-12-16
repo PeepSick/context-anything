@@ -51,6 +51,12 @@ Examples below use `context-anything`; the short alias is `ctxa`, and `usb-ctx` 
 - **Project-Scoped MCP Isolation**: MCP stdio prefers `--project <id>` isolation (`node server.mjs --mcp --project <id> [--read-only]`) and refuses implicit global access unless `--allow-global` is explicitly selected.
 - **Advisory Rules (No Auto Hooks)**: Managed instruction blocks (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) are advisory only; native automatic session capture and client lifecycle hooks are not implemented or verified.
 
+## Real-Time Context Transfer Metrics
+
+Every CLI transfer, MCP response, HTTP export/checkpoint response and dashboard transfer reports: Original Context Tokens, Optimized Context Tokens, Tokens Saved, Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model and Measurement Type.
+
+Counts are currently **Estimated**: both original and optimized context use the same local `approxTokens` estimator (`ceil(characters / 4)` after normalizing CRLF/CR line endings), because no model tokenizer is bundled in the zero-dependency package. Measurement is local and offline with no external network call or paid API; negative savings are shown as measured and are not presented as API-cost savings.
+
 ## License
 
 MIT. See [LICENSE](./LICENSE).

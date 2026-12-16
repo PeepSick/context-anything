@@ -90,3 +90,41 @@ test('dashboard: enforces zero inline handlers, zero dynamic innerHTML, Web Cryp
   assert.ok(html.includes('sessionStorage.setItem(CSRF_STORAGE_KEY, token)'));
   assert.equal(html.includes('/api/auth/session'), false, 'CSRF restore endpoint must not be called');
 });
+
+test('dashboard: transfer metrics card shows all nine fields, logo and honest negative values without personal data', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  const start = html.indexOf('<div class="card metrics-card" id="transferMetricsCard"');
+  const end = html.indexOf('<div class="card">', start);
+  assert.ok(start >= 0 && end > start, 'Metrics card block must exist in the handoff tab');
+  const card = html.slice(start, end);
+
+  const labels = [
+    'Original Context Tokens',
+    'Optimized Context Tokens',
+    'Tokens Saved',
+    'Reduction Percentage',
+    'Original Context Size (KB)',
+    'Optimized Context Size (KB)',
+    'Processing Time (ms)',
+    'Tokenizer / Target Model',
+    'Measurement Type'
+  ];
+  for (const label of labels) {
+    assert.ok(card.includes(`>${label}<`), `Missing metrics label: ${label}`);
+  }
+  for (const id of ['metricsLogo', 'metricsLive', 'metricsSub', 'mOrigTokens', 'mOptTokens', 'mTokensSaved', 'mReduction', 'mOrigSize', 'mOptSize', 'mProcessingTime', 'mTokenizer', 'mTargetModel', 'mMeasurementType', 'metricsMethod']) {
+    assert.ok(card.includes(`id="${id}"`), `Missing metrics element: ${id}`);
+  }
+  assert.ok(card.includes('class="metrics-logo"'));
+  assert.equal(/<button|<input|<form|type="file"|\bshare\b/i.test(card), false, 'Metrics card must not add share, upload or form controls');
+  assert.equal(/C:\\\\Users|repoPath|projectId|pairingCode|activeProject|userContext/i.test(card), false, 'Metrics card must not display project or personal data');
+  assert.equal(/\sstyle=/.test(html), false, 'Dashboard must not introduce inline style attributes');
+
+  for (const field of ['originalContextTokens', 'optimizedContextTokens', 'tokensSaved', 'reductionPercentage', 'originalContextSizeKb', 'optimizedContextSizeKb', 'processingTimeMs', 'tokenizer', 'targetModel', 'measurementType', 'measurementMethod', 'transferType']) {
+    assert.ok(html.includes(field), `Metrics renderer must consume ${field}`);
+  }
+  assert.ok(html.includes("pctText = `+${Math.abs(pct).toFixed(1)}%`"), 'Negative reduction percentage must display as an increase');
+  assert.ok(html.includes("pctNote = 'increase'"));
+  assert.ok(html.includes("tokens (context grew)"), 'Negative savings must not be hidden');
+  assert.ok(html.includes('applyMetrics(res.contextMetrics, metricsRequest)'), 'Metrics must update from detail/export/checkpoint responses');
+});

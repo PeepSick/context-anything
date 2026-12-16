@@ -156,6 +156,12 @@ The HTTP interface is designed for loopback access with pairing/authentication s
 
 Context Anything includes basic context compaction: deterministic, size-bounded continuation prompts that prioritize active tasks, key decisions, blockers, safety constraints and relevant work state. `--max-chars` is a character limit, not a measured token budget.
 
+### Real-Time Context Transfer Metrics
+
+Every CLI transfer, MCP response and dashboard transfer reports the same local metrics: Original Context Tokens, Optimized Context Tokens, Tokens Saved, Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model and Measurement Type.
+
+Counts are currently **Estimated**: both original and optimized context use the same built-in `approxTokens` estimator (`ceil(characters / 4)` after normalizing CRLF/CR line endings), because no model tokenizer is bundled. Metrics are measured locally without external network calls or paid APIs; negative savings are shown as measured and are not presented as API-cost savings.
+
 ## Local-first, by default
 
 - **No mandatory cloud service:** the standalone context engine works offline.
