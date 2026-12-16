@@ -164,13 +164,13 @@ The HTTP interface is designed for loopback access with pairing/authentication s
 
 ## Context compacting
 
-Context Anything includes basic context compaction: deterministic, size-bounded continuation prompts that prioritize active tasks, key decisions, blockers, safety constraints and relevant work state. `--max-chars` is a character limit, not a measured token budget.
+Context Anything includes basic context compaction: deterministic, size-bounded continuation prompts that apply a fixed priority order to active tasks, key decisions, blockers, safety constraints and verified work state. `--max-chars` is a character limit, not a measured token budget.
 
 ### Real-Time Context Transfer Metrics
 
 Every CLI transfer, MCP response and dashboard transfer reports the same local metrics: Original Context Tokens, Optimized Context Tokens, Estimated Tokens Saved (shown as Tokens Saved when Measurement Type is Exact), Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model and Measurement Type.
 
-Counts are currently **Estimated**: both original and optimized context use the same built-in `approxTokens` estimator (`ceil(characters / 4)` after normalizing CRLF/CR line endings), because no model tokenizer is bundled. Reduction is shown as a positive percentage (`(88.8% reduction)` in the CLI line, `88.8%` in the dashboard); when the optimized context is larger, the increase is shown separately as `36.4% increase` instead of being hidden. In JSON output, `reductionPercentage` stays positive for a reduction and negative for an increase. Metrics are measured locally without external network calls or paid APIs and are not presented as API-cost savings.
+Counts are currently **Estimated**: both original and optimized context use the same built-in `approxTokens` estimator (`ceil(characters / 4)` after normalizing CRLF/CR line endings), because no model tokenizer is bundled. Estimated values are character-based approximations and can differ from a real model tokenizer; dense content such as JSON may be underestimated. Reduction is shown as a positive percentage (`(88.8% reduction)` in the CLI line, `88.8%` in the dashboard); when the optimized context is larger, the increase is shown separately as `36.4% increase` instead of being hidden. In JSON output, `reductionPercentage` stays positive for a reduction and negative for an increase. Metrics are measured locally without external network calls or paid APIs and are not presented as API-cost savings. If compaction leaves out detail, the full project record is available through the `usb_context_get` MCP tool (or `context-anything export <id> --format json --full` in the CLI).
 
 ## Local-first, by default
 

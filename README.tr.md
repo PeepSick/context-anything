@@ -164,13 +164,13 @@ HTTP arayüzü döngü geri dönüşü erişimi ve eşleştirme/kimlik doğrulam
 
 ## Bağlam sıkıştırma
 
-Context Anything temel bağlam sıkıştırmayı içerir: aktif görevleri, temel kararları, engelleri, güvenlik kısıtlarını ve ilgili çalışma durumunu önceliklendiren deterministik, boyutu sınırlı devam istemleri. `--max-chars` ölçülmüş token bütçesi değil, karakter sınırıdır.
+Context Anything temel bağlam sıkıştırmayı içerir: aktif görevlere, temel kararlara, engellere, güvenlik kısıtlarına ve doğrulanmış çalışma durumuna sabit bir öncelik sırası uygulayan deterministik, boyutu sınırlı devam istemleri. `--max-chars` ölçülmüş token bütçesi değil, karakter sınırıdır.
 
 ### Real-Time Context Transfer Metrics
 
 Her CLI aktarımı, MCP yanıtı ve panel aktarımı aynı yerel metrikleri gösterir: Original Context Tokens, Optimized Context Tokens, Estimated Tokens Saved (Measurement Type Exact olduğunda Tokens Saved olarak gösterilir), Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model ve Measurement Type.
 
-Sayımlar şimdilik **Estimated** olarak işaretlenir: orijinal ve optimize bağlam aynı yerleşik `approxTokens` tahmin edicisiyle ölçülür (`ceil(karakter sayısı / 4)`, CRLF/CR satır sonları normalize edilerek); çünkü pakette model tokenizer'ı yoktur. Azalma pozitif yüzde olarak gösterilir (CLI satırında `(88.8% reduction)`, panelde `88.8%`); bağlam büyüdüğünde artış gizlenmeden ayrıca `36.4% increase` olarak gösterilir. JSON çıktısında `reductionPercentage` azalmada pozitif, büyümede negatif kalır. Metrikler harici ağ çağrısı veya ücretli API olmadan yerelde ölçülür ve API maliyet tasarrufu olarak sunulmaz.
+Sayımlar şimdilik **Estimated** olarak işaretlenir: orijinal ve optimize bağlam aynı yerleşik `approxTokens` tahmin edicisiyle ölçülür (`ceil(karakter sayısı / 4)`, CRLF/CR satır sonları normalize edilerek); çünkü pakette model tokenizer'ı yoktur. Estimated değerler karaktere dayalı tahminlerdir ve gerçek bir model tokenizer'ından farklı olabilir; örneğin JSON gibi yoğun içerikte gerçek token sayısını düşük gösterebilir. Azalma pozitif yüzde olarak gösterilir (CLI satırında `(88.8% reduction)`, panelde `88.8%`); bağlam büyüdüğünde artış gizlenmeden ayrıca `36.4% increase` olarak gösterilir. JSON çıktısında `reductionPercentage` azalmada pozitif, büyümede negatif kalır. Metrikler harici ağ çağrısı veya ücretli API olmadan yerelde ölçülür ve API maliyet tasarrufu olarak sunulmaz. Atlanan ayrıntılar için tam proje kaydına `usb_context_get` MCP aracıyla (veya CLI'da `context-anything export <id> --format json --full` ile) erişilebilir.
 
 ## Varsayılan olarak yerel öncelikli
 

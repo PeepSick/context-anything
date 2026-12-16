@@ -51,7 +51,7 @@ node cli.mjs token`;
 const features = [
   {
     icon: Database,
-    title: 'One local source of truth',
+    title: 'Local project record on your machine',
     body: 'Projects, active tasks, decisions, blockers, and checkpoints live in isolated local JSON files with 0600 permissions. Your context belongs to you, not your AI provider.',
   },
   {
@@ -97,7 +97,7 @@ const steps = [
   {
     number: '03',
     title: 'Resume',
-    body: 'Continue in the new agent with the full working context, then checkpoint again as work progresses.',
+    body: 'Continue in the new agent with the recorded working context, then checkpoint again as work progresses.',
     command: 'context-anything resume my-app --format prompt',
   },
 ];
@@ -333,6 +333,14 @@ export default function App() {
               </div>
             ))}
           </div>
+          <p className="mt-6 max-w-3xl text-xs leading-relaxed text-slate-500 sm:text-sm">
+            Estimated token metrics use a local characters / 4 approximation and can differ from a real model
+            tokenizer; dense content such as JSON may be underestimated. If compaction leaves out a detail, the
+            full project record is available through the{' '}
+            <code className="font-mono text-slate-400">usb_context_get</code> MCP tool (or{' '}
+            <code className="font-mono text-slate-400">context-anything export &lt;id&gt; --format json --full</code>{' '}
+            in the CLI).
+          </p>
         </section>
 
         <section id="how" className="relative mx-auto max-w-6xl px-5 py-16 sm:px-8 sm:py-20">

@@ -315,8 +315,8 @@ if (isDirect) {
   "lib/context-metrics.mjs": "b39775fd480ff936a54bddf19df1c6daf7184302261982743418124fd5490ca5",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
-  "README.md": "c73e9cc55a57aaf444af0d9b360105f4614ec75dad6c3ca23cdc8694af90e8b5",
-  "README.tr.md": "a58c09bf2aa824592eb38b71f9d91da082262841077579c4aa3f61a59bd2e367",
+  "README.md": "4fa6eeff50da45e540364ff8c2f6d707fd34b6e46c304b336efd5b31b7774ba3",
+  "README.tr.md": "845932fc4b0db35196870a35884c22e2cca6f077b92f452fc71e00fc966253e9",
   "USAGE.md": "fbcdac6793f0aca96ccb6cce979ed9ef77e58446ae832c8159d4b8461b58b9a0",
   "SECURITY.md": "af3d0688959e686570fbeb9a143439f3090e16fb5c61d1ae47aa76aa7b11634d",
   "CHANGELOG.md": "719f1a36ab8a3b6624f7bcc9ddb2826289ed7cebb029c5ae47ca17d9d8627f1b",
@@ -8088,7 +8088,7 @@ Examples below use `context-anything`; the short alias is `ctxa`, and `usb-ctx` 
 - **Hardened Local HTTP & Browser Mode**: Loopback-only binding, `Host` & `Origin` validation, pairing-code + `HttpOnly; SameSite=Strict` + CSRF authentication, strict CSP nonces, and explicit unverified labeling for browser-only mode.
 - **Accurate Git Preflight**: Detects branch changes, commit changes, detached HEAD, missing repositories, and same-commit staged/unstaged/untracked working-tree edits via bounded fingerprinting.
 - **Automatic Checkpoints, Watch Mode & Recovery**: Event-driven checkpoints on task/decision updates and graceful shutdown, optional `context-anything watch <projectId>`, and non-destructive `context-anything recover <projectId>`.
-- **Intelligent Context Compaction**: Prioritizes objectives, security constraints, active tasks, critical/pinned non-superseded decisions, blockers, and verified working state within `--max-chars`.
+- **Deterministic Context Compaction**: Applies a fixed priority order to objectives, security constraints, active tasks, critical/pinned non-superseded decisions, blockers, and verified working state within `--max-chars`.
 - **Project-Scoped MCP Isolation**: MCP stdio prefers `--project <id>` isolation (`node server.mjs --mcp --project <id> [--read-only]`) and refuses implicit global access unless `--allow-global` is explicitly selected.
 - **Advisory Rules (No Auto Hooks)**: Managed instruction blocks (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) are advisory only; native automatic session capture and client lifecycle hooks are not implemented or verified.
 
@@ -8096,7 +8096,7 @@ Examples below use `context-anything`; the short alias is `ctxa`, and `usb-ctx` 
 
 Every CLI transfer, MCP response, HTTP export/checkpoint response and dashboard transfer reports: Original Context Tokens, Optimized Context Tokens, Estimated Tokens Saved (shown as Tokens Saved when Measurement Type is Exact), Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model and Measurement Type.
 
-Counts are currently **Estimated**: both original and optimized context use the same local `approxTokens` estimator (`ceil(characters / 4)` after normalizing CRLF/CR line endings), because no model tokenizer is bundled in the zero-dependency package. Reduction is shown as a positive percentage (`(88.8% reduction)` in the CLI line, `88.8%` in the dashboard); when the optimized context is larger, the increase is shown separately as `36.4% increase` instead of being hidden. In JSON output, `reductionPercentage` stays positive for a reduction and negative for an increase. Measurement is local and offline with no external network call or paid API; metrics are not presented as API-cost savings.
+Counts are currently **Estimated**: both original and optimized context use the same local `approxTokens` estimator (`ceil(characters / 4)` after normalizing CRLF/CR line endings), because no model tokenizer is bundled in the zero-dependency package. Estimated values are character-based approximations and can differ from a real model tokenizer; dense content such as JSON may be underestimated. Reduction is shown as a positive percentage (`(88.8% reduction)` in the CLI line, `88.8%` in the dashboard); when the optimized context is larger, the increase is shown separately as `36.4% increase` instead of being hidden. In JSON output, `reductionPercentage` stays positive for a reduction and negative for an increase. Measurement is local and offline with no external network call or paid API; metrics are not presented as API-cost savings. If compaction leaves out detail, the full project record is available through the `usb_context_get` MCP tool (or `context-anything export <id> --format json --full` in the CLI).
 
 ## License
 
@@ -8168,7 +8168,7 @@ Aşağıdaki örnekler `context-anything` kullanır; kısa diğer ad `ctxa`, esk
 - **Sıkılaştırılmış Yerel HTTP ve Tarayıcı Modu**: Yalnızca loopback bağlama, `Host` ve `Origin` doğrulama, eşleştirme kodu + `HttpOnly; SameSite=Strict` + CSRF kimlik doğrulaması, katı CSP nonce'ları ve yalnızca tarayıcı modu için açık doğrulanmamış etiketi.
 - **Doğru Git Ön Kontrolü**: Dallanma değişiklikleri, commit değişiklikleri, ayrık HEAD, eksik depolar ve aynı commit'teki sahnelenmiş/sahnelenmemiş/izlenmeyen çalışma ağacı değişikliklerini sınırlı parmak iziyle algılar.
 - **Otomatik Kontrol Noktaları, İzleme Modu ve Kurtarma**: Görev/karar güncellemelerinde ve düzgün kapanışta kontrol noktaları, isteğe bağlı `context-anything watch <projectId>` ve Git'i sıfırlamadan `context-anything recover <projectId>`.
-- **Akıllı Bağlam Sıkıştırma**: Hedefleri, güvenlik kısıtlarını, aktif görevleri, kritik/sabitlenmiş kararları, engelleri ve doğrulanmış çalışma durumunu `--max-chars` bütçesi içinde önceliklendirir.
+- **Deterministik Bağlam Sıkıştırma**: Hedeflere, güvenlik kısıtlarına, aktif görevlere, kritik/sabitlenmiş kararlara, engellere ve doğrulanmış çalışma durumuna `--max-chars` bütçesi içinde sabit bir öncelik sırası uygular.
 - **Proje Kapsamlı MCP İzolasyonu**: MCP stdio `--project <id>` izolasyonunu tercih eder (`node server.mjs --mcp --project <id> [--read-only]`); `--allow-global` açıkça seçilmedikçe örtük genel erişimi reddeder.
 - **Tavsiye Niteliğinde Kurallar (Otomatik Kanca Yok)**: Yönetilen talimat blokları (`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`) yalnızca tavsiyedir; yerel otomatik oturum yakalama ve istemci yaşam döngüsü kancaları uygulanmamış ve doğrulanmamıştır.
 
@@ -8176,7 +8176,7 @@ Aşağıdaki örnekler `context-anything` kullanır; kısa diğer ad `ctxa`, esk
 
 Her CLI aktarımı, MCP yanıtı, HTTP dışa aktarma/checkpoint yanıtı ve panel aktarımı şu metrikleri gösterir: Original Context Tokens, Optimized Context Tokens, Estimated Tokens Saved (Measurement Type Exact olduğunda Tokens Saved olarak gösterilir), Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model ve Measurement Type.
 
-Sayımlar şimdilik **Estimated** olarak işaretlenir: orijinal ve optimize bağlam aynı yerel `approxTokens` tahmin edicisiyle ölçülür (`ceil(karakter sayısı / 4)`, CRLF/CR satır sonları normalize edilerek); çünkü sıfır bağımlılıklı pakette model tokenizer'ı yoktur. Azalma pozitif yüzde olarak gösterilir (CLI satırında `(88.8% reduction)`, panelde `88.8%`); bağlam büyüdüğünde artış gizlenmeden ayrıca `36.4% increase` olarak gösterilir. JSON çıktısında `reductionPercentage` azalmada pozitif, büyümede negatif kalır. Ölçüm yerel ve çevrimdışıdır; harici ağ çağrısı veya ücretli API kullanılmaz; metrikler API maliyet tasarrufu olarak sunulmaz.
+Sayımlar şimdilik **Estimated** olarak işaretlenir: orijinal ve optimize bağlam aynı yerel `approxTokens` tahmin edicisiyle ölçülür (`ceil(karakter sayısı / 4)`, CRLF/CR satır sonları normalize edilerek); çünkü sıfır bağımlılıklı pakette model tokenizer'ı yoktur. Estimated değerler karaktere dayalı tahminlerdir ve gerçek bir model tokenizer'ından farklı olabilir; örneğin JSON gibi yoğun içerikte gerçek token sayısını düşük gösterebilir. Azalma pozitif yüzde olarak gösterilir (CLI satırında `(88.8% reduction)`, panelde `88.8%`); bağlam büyüdüğünde artış gizlenmeden ayrıca `36.4% increase` olarak gösterilir. JSON çıktısında `reductionPercentage` azalmada pozitif, büyümede negatif kalır. Ölçüm yerel ve çevrimdışıdır; harici ağ çağrısı veya ücretli API kullanılmaz; metrikler API maliyet tasarrufu olarak sunulmaz. Atlanan ayrıntılar için tam proje kaydına `usb_context_get` MCP aracıyla (veya CLI'da `context-anything export <id> --format json --full` ile) erişilebilir.
 
 ## Lisans
 
