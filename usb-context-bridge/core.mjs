@@ -13,6 +13,7 @@ import {
   safeJsonParse,
   atomicWriteJson,
   atomicWriteFile,
+  assertOutputPathAllowed,
   sha256Canonical,
   sha256Text,
   scanForSecrets,
@@ -66,6 +67,7 @@ export {
   safeJsonParse,
   atomicWriteJson,
   atomicWriteFile,
+  assertOutputPathAllowed,
   sha256Canonical,
   sha256Text,
   scanForSecrets,
@@ -405,7 +407,7 @@ export function updateTaskState(projectId, patch = {}, { expectedRevision = null
         summary: `Task update: ${project.taskState.nextAction || project.taskState.objective || project.taskState.status}`,
         refreshGit: true
       });
-      project.checkpoints = applyCheckpointRetention([...(project.checkpoints || []), cp], project.retentionPolicy);
+      project.checkpoints = retainCheckpointsOrArchive(safeId, [...(project.checkpoints || []), cp], project.retentionPolicy, 'auto-task-retention');
     }
 
     project.revision = (project.revision || 1) + 1;
@@ -417,15 +419,48 @@ export function updateTaskState(projectId, patch = {}, { expectedRevision = null
   });
 }
 
-function applyCheckpointRetention(checkpoints, policy = {}) {
+function splitCheckpointRetention(checkpoints, policy = {}) {
   const maxCount = Math.max(5, Number(policy?.maxCheckpoints || 100));
-  if (checkpoints.length <= maxCount) return checkpoints;
+  if (checkpoints.length <= maxCount) return { kept: checkpoints, dropped: [] };
   const protectedCps = checkpoints.filter((c) => c.protected);
   const unprotected = checkpoints.filter((c) => !c.protected);
   const keepUnprotectedCount = Math.max(1, maxCount - protectedCps.length);
   const keptUnprotected = unprotected.slice(-keepUnprotectedCount);
   const keptSet = new Set([...protectedCps, ...keptUnprotected].map((c) => c.checkpointId));
-  return checkpoints.filter((c) => keptSet.has(c.checkpointId));
+  return {
+    kept: checkpoints.filter((c) => keptSet.has(c.checkpointId)),
+    dropped: checkpoints.filter((c) => !keptSet.has(c.checkpointId))
+  };
+}
+
+function applyCheckpointRetention(checkpoints, policy = {}) {
+  return splitCheckpointRetention(checkpoints, policy).kept;
+}
+
+function archiveDroppedCheckpoints(projectId, dropped, reason = 'auto-retention') {
+  if (!dropped || dropped.length === 0) return null;
+  const safeId = validateProjectId(projectId);
+  const { backupsDir } = ensureDirs();
+  const ts = new Date().toISOString().replace(/[:.]/g, '-');
+  const archive = {
+    archiveType: 'checkpoint-archive',
+    archiveVersion: 1,
+    projectId: safeId,
+    archivedAt: new Date().toISOString(),
+    reason,
+    checkpointCount: dropped.length,
+    checkpoints: dropped
+  };
+  assertNoSecrets(archive, 'checkpoint-archive');
+  const target = safePathWithin(backupsDir, `${safeId}.${ts}.${crypto.randomBytes(2).toString('hex')}.checkpoints-archive.json`);
+  atomicWriteJson(target, archive);
+  return target;
+}
+
+function retainCheckpointsOrArchive(projectId, checkpoints, policy, reason = 'auto-retention') {
+  const { kept, dropped } = splitCheckpointRetention(checkpoints, policy);
+  if (dropped.length > 0) archiveDroppedCheckpoints(projectId, dropped, reason);
+  return kept;
 }
 
 function buildCheckpointObject(project, { sourceAgent = 'manual', kind = 'manual', label = '', isProtected = false, summary = '', nextAction = '', completedStep = '', testResult = '', refreshGit = true } = {}) {
@@ -506,7 +541,7 @@ export function createCheckpoint(projectId, opts = {}) {
     const project = loadProject(safeId);
     checkRevision(project, opts.expectedRevision);
     const cpCore = buildCheckpointObject(project, opts);
-    project.checkpoints = applyCheckpointRetention([...(project.checkpoints || []), cpCore], project.retentionPolicy);
+    project.checkpoints = retainCheckpointsOrArchive(safeId, [...(project.checkpoints || []), cpCore], project.retentionPolicy, 'checkpoint-retention');
     project.revision = (project.revision || 1) + 1;
     project.updatedAt = new Date().toISOString();
     const validated = validateProjectRecord(project);
@@ -564,7 +599,7 @@ export function recordDecision(projectId, { summary, problem = '', selectedAppro
         summary: `Decision [${dec.id}]: ${dec.summary}`,
         refreshGit: false
       });
-      project.checkpoints = applyCheckpointRetention([...(project.checkpoints || []), cp], project.retentionPolicy);
+      project.checkpoints = retainCheckpointsOrArchive(safeId, [...(project.checkpoints || []), cp], project.retentionPolicy, 'auto-decision-retention');
     }
 
     project.revision = (project.revision || 1) + 1;
@@ -659,7 +694,7 @@ export function createBackupSnapshot(project, reason = 'manual') {
   return { backupFile: target, packageId: fullPkg.packageId, digest: fullPkg.integrity.digest };
 }
 
-export function backupProject(projectId, { outFile = null, password = null, reason = 'manual' } = {}) {
+export function backupProject(projectId, { outFile = null, password = null, reason = 'manual', force = false } = {}) {
   const project = loadProject(projectId);
   const fullPkg = buildUniversalPackage(project, {
     scope: ['user', 'project', 'decisions', 'task', 'working', 'checkpoints'],
@@ -670,7 +705,7 @@ export function backupProject(projectId, { outFile = null, password = null, reas
   const { backupsDir } = ensureDirs();
   const ts = new Date().toISOString().replace(/[:.]/g, '-');
   const defaultPath = safePathWithin(backupsDir, `${project.projectId}.${ts}.backup.json`);
-  const target = outFile ? path.resolve(String(outFile)) : defaultPath;
+  const target = outFile ? assertOutputPathAllowed(outFile, { force }) : defaultPath;
   assertNoSymlinkInChain(target);
 
   if (password) {
@@ -943,11 +978,13 @@ function mergeProjects(existing, incoming) {
         repoPathApproval: incomingRepo ? 'UNAPPROVED' : 'NONE'
       };
 
+  const retainedCheckpoints = retainCheckpointsOrArchive(existing.projectId, mergedCps, existing.retentionPolicy, 'merge-retention');
+
   return {
     ...existing,
     projectContext: mergedProjectContext,
     decisions: [...decMap.values()],
-    checkpoints: applyCheckpointRetention(mergedCps, existing.retentionPolicy),
+    checkpoints: retainedCheckpoints,
     taskState: {
       ...existing.taskState,
       objective: existing.taskState?.objective || incoming.taskState?.objective || '',

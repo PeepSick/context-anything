@@ -62,6 +62,12 @@ function elapsedMs(startedAt) {
   return Math.max(0, Math.round((performance.now() - startedAt) * 100) / 100);
 }
 
+function writeUserOutput(outArg, content, force = false) {
+  const target = core.assertOutputPathAllowed(outArg, { force });
+  core.atomicWriteFile(target, content, 0o600);
+  return target;
+}
+
 function printMetrics(metrics, label) {
   const line = core.formatContextMetricsLine(metrics, label);
   core.assertNoSecrets(line, 'cli-context-metrics');
@@ -83,21 +89,21 @@ Commands:
   task       <projectId> [flags]         Update structured task fields (--objective, --next, --done, --blocker, etc.)
   checkpoint <projectId> --agent <name>  Create a SHA-256 verified checkpoint (--label, --protect)
   decision   <projectId> --summary ...   Record a technical decision (--selected, --rationale, --critical, --pin)
-  resume     <projectId> [--format markdown|prompt|json] [--max-chars N] [--out file]
-  compact    <projectId> [--max-chars N] [--out file] [--json]
+  resume     <projectId> [--format markdown|prompt|json] [--max-chars N] [--out file] [--force]
+  compact    <projectId> [--max-chars N] [--out file] [--json] [--force]
   reconcile  <projectId> [--json]        Run accurate Git preflight (branch, commit, same-commit worktree)
   history    <projectId> [--json]        Show checkpoint history
   search     <projectId> <query>         Search objectives, steps, decisions, and checkpoints
   validate   <file.json> [--allow-legacy] Verify schema, SHA-256 integrity, expiration, and secrets
   verify     <projectId> [--json]        Verify stored project schema, checkpoint chain, and secrets
-  export     <projectId> [--format json|markdown|prompt] [--full] [--max-chars N] [--out file]
+  export     <projectId> [--format json|markdown|prompt] [--full] [--max-chars N] [--out file] [--force]
   import     <file.json> [--dry-run] [--strategy reject|new-project|merge|replace] [--confirm]
-  handoff    <projectId> --to <platform> [--out file] [--json]
+  handoff    <projectId> --to <platform> [--out file] [--json] [--force]
   recover    <projectId> [--checkpoint id] Inspect latest valid checkpoint without resetting Git
   relocate   <projectId> --repo <path>   Relocate project repository path across computers
   approve-repo <projectId>               Approve an imported local repoPath for automatic Git inspection
   watch      <projectId> [--interval 60] Optional lightweight watcher for Git/task changes
-  backup     <projectId> [--out file] [--password pass]
+  backup     <projectId> [--out file] [--password pass] [--force]
   restore    <backupFile> [--strategy ...] [--confirm] [--password pass]
   platforms  [--detect] [--json]         List platforms and evidence-backed support status
   setup      [platform|rules] [--detect] [--id proj] [--global] [--allow-global] [--read-only] [--dry-run] [--apply] [--verify] [--rollback] [--remove]
@@ -114,10 +120,10 @@ Global Flags:
 function exitCodeForError(err) {
   if (!err) return 1;
   if (err.code === 'BUDGET_INSUFFICIENT') return 5;
-  if (err.code === 'PROJECT_EXISTS' || err.code === 'IMPORT_CONFLICT' || err.code === 'REVISION_CONFLICT' || err.code === 'MERGE_CONFLICT' || err.code === 'CONFIRMATION_REQUIRED') {
+  if (err.code === 'PROJECT_EXISTS' || err.code === 'IMPORT_CONFLICT' || err.code === 'REVISION_CONFLICT' || err.code === 'MERGE_CONFLICT' || err.code === 'CONFIRMATION_REQUIRED' || err.code === 'OUTPUT_EXISTS') {
     return 3;
   }
-  if (err.code === 'SECRET_DETECTED' || /integrity|schema|invalid|expired|prohibited|traversal|symlink/i.test(err.message || '')) {
+  if (err.code === 'SECRET_DETECTED' || err.code === 'OUTPUT_PATH_FORBIDDEN' || err.code === 'PAYLOAD_TOO_LARGE' || /integrity|schema|invalid|expired|prohibited|traversal|symlink|size limit/i.test(err.message || '')) {
     return 2;
   }
   return 1;
@@ -497,7 +503,7 @@ async function main() {
         processingTimeMs: elapsedMs(startedAt)
       });
       if (flags.out) {
-        core.atomicWriteFile(path.resolve(String(flags.out)), text + '\n', 0o600);
+        writeUserOutput(String(flags.out), text + '\n', Boolean(flags.force));
         if (asJson) out(core.withContextMetrics({ outFile: String(flags.out), preflight: rec.status }, metrics), true);
         else {
           console.log(`Compacted context written: ${flags.out} [Preflight: ${rec.status}]`);
@@ -651,7 +657,7 @@ async function main() {
       }
 
       if (flags.out) {
-        core.atomicWriteFile(path.resolve(String(flags.out)), text + '\n', 0o600);
+        writeUserOutput(String(flags.out), text + '\n', Boolean(flags.force));
         console.log(`Written to: ${flags.out}`);
         if (metrics && format !== 'json') printMetrics(metrics, metricsLabel);
       } else {
@@ -702,7 +708,7 @@ async function main() {
         processingTimeMs: elapsedMs(startedAt)
       });
       const outFile = flags.out || '.usb-context-resume.md';
-      core.atomicWriteFile(path.resolve(outFile), md + '\n', 0o600);
+      writeUserOutput(outFile, md + '\n', Boolean(flags.force));
       if (asJson) {
         out(core.withContextMetrics({ target, outFile, preflight: rec.status }, metrics), true);
       } else {
@@ -752,7 +758,8 @@ async function main() {
       if (!id) throw new Error('projectId is required.');
       const res = core.backupProject(id, {
         outFile: flags.out || null,
-        password: flags.password || null
+        password: flags.password || null,
+        force: Boolean(flags.force)
       });
       out(res, asJson);
       break;

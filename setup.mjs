@@ -303,11 +303,11 @@ if (isDirect) {
 ===FILE: __MANIFEST__.json===
 {
   "package.json": "0986bb037c8be74ae09c60302086b0e4555001aee077f9be9a31c7f4d7fe6ccd",
-  "core.mjs": "6d95c2cd3c8f3544207150cd3b092899eed69b43a4ffcd92cc013ed924852607",
-  "cli.mjs": "97c1098aa674c4304a725e725ec4a022e38bf808c543085ec150422fc7d3fc12",
+  "core.mjs": "870af1d75b2bfadd8e7e35eaf33a5d665a89ca0dc1f5dce27bf112b34083aa1e",
+  "cli.mjs": "9ff681cf8dc0d381cd22ca3d7e44cac876dfce707aae04ef1c8918ef98cafbfa",
   "server.mjs": "a2cbaf0fecd8cc2b4df27edd671f443f41c76c2b25fa97f0d00b4706c2a3265e",
   "index.html": "ff01ad66bd1e97da90e292057bdf9762b912cb5418370626f7413eb966bab557",
-  "lib/security.mjs": "3504a7ec4bcd63b5faad55d032f7ea682e6d2a6785f53acdf702c5c3d3bc86cc",
+  "lib/security.mjs": "c6308d21906fd0597aecf6a2d52bd5d5e57eaba9eb2e0e8253833107843d736e",
   "lib/lock.mjs": "141891e3d48ac7192c6ef945a97a1deac68c967192151a5ef8ff8d340e9003a9",
   "lib/schema.mjs": "e2d2b8cb2bc34c9e9f4dadc28bfce09f47ad081e18a8c399e8f520339648653c",
   "lib/git.mjs": "27c9e149eca8cbcef0fa8a74df2bfd85999c3ba1926b86f4c5538edf8ec28cbe",
@@ -405,6 +405,7 @@ import {
   safeJsonParse,
   atomicWriteJson,
   atomicWriteFile,
+  assertOutputPathAllowed,
   sha256Canonical,
   sha256Text,
   scanForSecrets,
@@ -458,6 +459,7 @@ export {
   safeJsonParse,
   atomicWriteJson,
   atomicWriteFile,
+  assertOutputPathAllowed,
   sha256Canonical,
   sha256Text,
   scanForSecrets,
@@ -797,7 +799,7 @@ export function updateTaskState(projectId, patch = {}, { expectedRevision = null
         summary: `Task update: ${project.taskState.nextAction || project.taskState.objective || project.taskState.status}`,
         refreshGit: true
       });
-      project.checkpoints = applyCheckpointRetention([...(project.checkpoints || []), cp], project.retentionPolicy);
+      project.checkpoints = retainCheckpointsOrArchive(safeId, [...(project.checkpoints || []), cp], project.retentionPolicy, 'auto-task-retention');
     }
 
     project.revision = (project.revision || 1) + 1;
@@ -809,15 +811,48 @@ export function updateTaskState(projectId, patch = {}, { expectedRevision = null
   });
 }
 
-function applyCheckpointRetention(checkpoints, policy = {}) {
+function splitCheckpointRetention(checkpoints, policy = {}) {
   const maxCount = Math.max(5, Number(policy?.maxCheckpoints || 100));
-  if (checkpoints.length <= maxCount) return checkpoints;
+  if (checkpoints.length <= maxCount) return { kept: checkpoints, dropped: [] };
   const protectedCps = checkpoints.filter((c) => c.protected);
   const unprotected = checkpoints.filter((c) => !c.protected);
   const keepUnprotectedCount = Math.max(1, maxCount - protectedCps.length);
   const keptUnprotected = unprotected.slice(-keepUnprotectedCount);
   const keptSet = new Set([...protectedCps, ...keptUnprotected].map((c) => c.checkpointId));
-  return checkpoints.filter((c) => keptSet.has(c.checkpointId));
+  return {
+    kept: checkpoints.filter((c) => keptSet.has(c.checkpointId)),
+    dropped: checkpoints.filter((c) => !keptSet.has(c.checkpointId))
+  };
+}
+
+function applyCheckpointRetention(checkpoints, policy = {}) {
+  return splitCheckpointRetention(checkpoints, policy).kept;
+}
+
+function archiveDroppedCheckpoints(projectId, dropped, reason = 'auto-retention') {
+  if (!dropped || dropped.length === 0) return null;
+  const safeId = validateProjectId(projectId);
+  const { backupsDir } = ensureDirs();
+  const ts = new Date().toISOString().replace(/[:.]/g, '-');
+  const archive = {
+    archiveType: 'checkpoint-archive',
+    archiveVersion: 1,
+    projectId: safeId,
+    archivedAt: new Date().toISOString(),
+    reason,
+    checkpointCount: dropped.length,
+    checkpoints: dropped
+  };
+  assertNoSecrets(archive, 'checkpoint-archive');
+  const target = safePathWithin(backupsDir, `${safeId}.${ts}.${crypto.randomBytes(2).toString('hex')}.checkpoints-archive.json`);
+  atomicWriteJson(target, archive);
+  return target;
+}
+
+function retainCheckpointsOrArchive(projectId, checkpoints, policy, reason = 'auto-retention') {
+  const { kept, dropped } = splitCheckpointRetention(checkpoints, policy);
+  if (dropped.length > 0) archiveDroppedCheckpoints(projectId, dropped, reason);
+  return kept;
 }
 
 function buildCheckpointObject(project, { sourceAgent = 'manual', kind = 'manual', label = '', isProtected = false, summary = '', nextAction = '', completedStep = '', testResult = '', refreshGit = true } = {}) {
@@ -898,7 +933,7 @@ export function createCheckpoint(projectId, opts = {}) {
     const project = loadProject(safeId);
     checkRevision(project, opts.expectedRevision);
     const cpCore = buildCheckpointObject(project, opts);
-    project.checkpoints = applyCheckpointRetention([...(project.checkpoints || []), cpCore], project.retentionPolicy);
+    project.checkpoints = retainCheckpointsOrArchive(safeId, [...(project.checkpoints || []), cpCore], project.retentionPolicy, 'checkpoint-retention');
     project.revision = (project.revision || 1) + 1;
     project.updatedAt = new Date().toISOString();
     const validated = validateProjectRecord(project);
@@ -956,7 +991,7 @@ export function recordDecision(projectId, { summary, problem = '', selectedAppro
         summary: `Decision [${dec.id}]: ${dec.summary}`,
         refreshGit: false
       });
-      project.checkpoints = applyCheckpointRetention([...(project.checkpoints || []), cp], project.retentionPolicy);
+      project.checkpoints = retainCheckpointsOrArchive(safeId, [...(project.checkpoints || []), cp], project.retentionPolicy, 'auto-decision-retention');
     }
 
     project.revision = (project.revision || 1) + 1;
@@ -1051,7 +1086,7 @@ export function createBackupSnapshot(project, reason = 'manual') {
   return { backupFile: target, packageId: fullPkg.packageId, digest: fullPkg.integrity.digest };
 }
 
-export function backupProject(projectId, { outFile = null, password = null, reason = 'manual' } = {}) {
+export function backupProject(projectId, { outFile = null, password = null, reason = 'manual', force = false } = {}) {
   const project = loadProject(projectId);
   const fullPkg = buildUniversalPackage(project, {
     scope: ['user', 'project', 'decisions', 'task', 'working', 'checkpoints'],
@@ -1062,7 +1097,7 @@ export function backupProject(projectId, { outFile = null, password = null, reas
   const { backupsDir } = ensureDirs();
   const ts = new Date().toISOString().replace(/[:.]/g, '-');
   const defaultPath = safePathWithin(backupsDir, `${project.projectId}.${ts}.backup.json`);
-  const target = outFile ? path.resolve(String(outFile)) : defaultPath;
+  const target = outFile ? assertOutputPathAllowed(outFile, { force }) : defaultPath;
   assertNoSymlinkInChain(target);
 
   if (password) {
@@ -1335,11 +1370,13 @@ function mergeProjects(existing, incoming) {
         repoPathApproval: incomingRepo ? 'UNAPPROVED' : 'NONE'
       };
 
+  const retainedCheckpoints = retainCheckpointsOrArchive(existing.projectId, mergedCps, existing.retentionPolicy, 'merge-retention');
+
   return {
     ...existing,
     projectContext: mergedProjectContext,
     decisions: [...decMap.values()],
-    checkpoints: applyCheckpointRetention(mergedCps, existing.retentionPolicy),
+    checkpoints: retainedCheckpoints,
     taskState: {
       ...existing.taskState,
       objective: existing.taskState?.objective || incoming.taskState?.objective || '',
@@ -1586,6 +1623,12 @@ function elapsedMs(startedAt) {
   return Math.max(0, Math.round((performance.now() - startedAt) * 100) / 100);
 }
 
+function writeUserOutput(outArg, content, force = false) {
+  const target = core.assertOutputPathAllowed(outArg, { force });
+  core.atomicWriteFile(target, content, 0o600);
+  return target;
+}
+
 function printMetrics(metrics, label) {
   const line = core.formatContextMetricsLine(metrics, label);
   core.assertNoSecrets(line, 'cli-context-metrics');
@@ -1607,21 +1650,21 @@ Commands:
   task       <projectId> [flags]         Update structured task fields (--objective, --next, --done, --blocker, etc.)
   checkpoint <projectId> --agent <name>  Create a SHA-256 verified checkpoint (--label, --protect)
   decision   <projectId> --summary ...   Record a technical decision (--selected, --rationale, --critical, --pin)
-  resume     <projectId> [--format markdown|prompt|json] [--max-chars N] [--out file]
-  compact    <projectId> [--max-chars N] [--out file] [--json]
+  resume     <projectId> [--format markdown|prompt|json] [--max-chars N] [--out file] [--force]
+  compact    <projectId> [--max-chars N] [--out file] [--json] [--force]
   reconcile  <projectId> [--json]        Run accurate Git preflight (branch, commit, same-commit worktree)
   history    <projectId> [--json]        Show checkpoint history
   search     <projectId> <query>         Search objectives, steps, decisions, and checkpoints
   validate   <file.json> [--allow-legacy] Verify schema, SHA-256 integrity, expiration, and secrets
   verify     <projectId> [--json]        Verify stored project schema, checkpoint chain, and secrets
-  export     <projectId> [--format json|markdown|prompt] [--full] [--max-chars N] [--out file]
+  export     <projectId> [--format json|markdown|prompt] [--full] [--max-chars N] [--out file] [--force]
   import     <file.json> [--dry-run] [--strategy reject|new-project|merge|replace] [--confirm]
-  handoff    <projectId> --to <platform> [--out file] [--json]
+  handoff    <projectId> --to <platform> [--out file] [--json] [--force]
   recover    <projectId> [--checkpoint id] Inspect latest valid checkpoint without resetting Git
   relocate   <projectId> --repo <path>   Relocate project repository path across computers
   approve-repo <projectId>               Approve an imported local repoPath for automatic Git inspection
   watch      <projectId> [--interval 60] Optional lightweight watcher for Git/task changes
-  backup     <projectId> [--out file] [--password pass]
+  backup     <projectId> [--out file] [--password pass] [--force]
   restore    <backupFile> [--strategy ...] [--confirm] [--password pass]
   platforms  [--detect] [--json]         List platforms and evidence-backed support status
   setup      [platform|rules] [--detect] [--id proj] [--global] [--allow-global] [--read-only] [--dry-run] [--apply] [--verify] [--rollback] [--remove]
@@ -1638,10 +1681,10 @@ Global Flags:
 function exitCodeForError(err) {
   if (!err) return 1;
   if (err.code === 'BUDGET_INSUFFICIENT') return 5;
-  if (err.code === 'PROJECT_EXISTS' || err.code === 'IMPORT_CONFLICT' || err.code === 'REVISION_CONFLICT' || err.code === 'MERGE_CONFLICT' || err.code === 'CONFIRMATION_REQUIRED') {
+  if (err.code === 'PROJECT_EXISTS' || err.code === 'IMPORT_CONFLICT' || err.code === 'REVISION_CONFLICT' || err.code === 'MERGE_CONFLICT' || err.code === 'CONFIRMATION_REQUIRED' || err.code === 'OUTPUT_EXISTS') {
     return 3;
   }
-  if (err.code === 'SECRET_DETECTED' || /integrity|schema|invalid|expired|prohibited|traversal|symlink/i.test(err.message || '')) {
+  if (err.code === 'SECRET_DETECTED' || err.code === 'OUTPUT_PATH_FORBIDDEN' || err.code === 'PAYLOAD_TOO_LARGE' || /integrity|schema|invalid|expired|prohibited|traversal|symlink|size limit/i.test(err.message || '')) {
     return 2;
   }
   return 1;
@@ -2021,7 +2064,7 @@ async function main() {
         processingTimeMs: elapsedMs(startedAt)
       });
       if (flags.out) {
-        core.atomicWriteFile(path.resolve(String(flags.out)), text + '\n', 0o600);
+        writeUserOutput(String(flags.out), text + '\n', Boolean(flags.force));
         if (asJson) out(core.withContextMetrics({ outFile: String(flags.out), preflight: rec.status }, metrics), true);
         else {
           console.log(`Compacted context written: ${flags.out} [Preflight: ${rec.status}]`);
@@ -2175,7 +2218,7 @@ async function main() {
       }
 
       if (flags.out) {
-        core.atomicWriteFile(path.resolve(String(flags.out)), text + '\n', 0o600);
+        writeUserOutput(String(flags.out), text + '\n', Boolean(flags.force));
         console.log(`Written to: ${flags.out}`);
         if (metrics && format !== 'json') printMetrics(metrics, metricsLabel);
       } else {
@@ -2226,7 +2269,7 @@ async function main() {
         processingTimeMs: elapsedMs(startedAt)
       });
       const outFile = flags.out || '.usb-context-resume.md';
-      core.atomicWriteFile(path.resolve(outFile), md + '\n', 0o600);
+      writeUserOutput(outFile, md + '\n', Boolean(flags.force));
       if (asJson) {
         out(core.withContextMetrics({ target, outFile, preflight: rec.status }, metrics), true);
       } else {
@@ -2276,7 +2319,8 @@ async function main() {
       if (!id) throw new Error('projectId is required.');
       const res = core.backupProject(id, {
         outFile: flags.out || null,
-        password: flags.password || null
+        password: flags.password || null,
+        force: Boolean(flags.force)
       });
       out(res, asJson);
       break;
@@ -5322,7 +5366,7 @@ export function getPaths() {
   };
 }
 
-function isPathWithinOrEqual(targetPath, baseDir) {
+export function isPathWithinOrEqual(targetPath, baseDir) {
   const rel = path.relative(baseDir, targetPath);
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
@@ -5566,6 +5610,22 @@ export function sanitizeParsedValue(value, maxDepth = MAX_NESTING_DEPTH, depth =
   throw new Error(`Unsupported value type: ${typeof value}`);
 }
 
+export function assertOutputPathAllowed(targetPath, { force = false } = {}) {
+  const resolved = path.resolve(String(targetPath));
+  const dataDir = getDataDir();
+  if (isPathWithinOrEqual(resolved, dataDir)) {
+    const err = new Error(`Refusing to write output inside the Context Anything data store: ${resolved}. Choose a destination outside ${dataDir}.`);
+    err.code = 'OUTPUT_PATH_FORBIDDEN';
+    throw err;
+  }
+  if (fs.existsSync(resolved) && !force) {
+    const err = new Error(`Refusing to overwrite existing file without --force: ${resolved}`);
+    err.code = 'OUTPUT_EXISTS';
+    throw err;
+  }
+  return resolved;
+}
+
 export function atomicWriteFile(filePath, content, mode = 0o600) {
   const dir = path.dirname(filePath);
   ensurePrivateDir(dir);
@@ -5584,7 +5644,16 @@ export function atomicWriteFile(filePath, content, mode = 0o600) {
   } finally {
     fs.closeSync(fd);
   }
-  fs.renameSync(tmp, filePath);
+  try {
+    fs.renameSync(tmp, filePath);
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+      // Best-effort temp cleanup
+    }
+    throw err;
+  }
   if (process.platform !== 'win32') {
     try {
       fs.chmodSync(filePath, mode);
@@ -5595,7 +5664,14 @@ export function atomicWriteFile(filePath, content, mode = 0o600) {
 }
 
 export function atomicWriteJson(filePath, data) {
-  atomicWriteFile(filePath, JSON.stringify(data, null, 2) + '\n', 0o600);
+  const serialized = JSON.stringify(data, null, 2) + '\n';
+  const bytes = Buffer.byteLength(serialized, 'utf8');
+  if (bytes > MAX_JSON_BYTES) {
+    const err = new Error(`Refusing to write ${bytes} bytes: JSON size limit is ${MAX_JSON_BYTES} bytes (5 MB). Existing data was not modified.`);
+    err.code = 'PAYLOAD_TOO_LARGE';
+    throw err;
+  }
+  atomicWriteFile(filePath, serialized, 0o600);
 }
 
 export function canonicalize(value) {

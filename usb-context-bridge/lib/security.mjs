@@ -26,7 +26,7 @@ export function getPaths() {
   };
 }
 
-function isPathWithinOrEqual(targetPath, baseDir) {
+export function isPathWithinOrEqual(targetPath, baseDir) {
   const rel = path.relative(baseDir, targetPath);
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
 }
@@ -270,6 +270,22 @@ export function sanitizeParsedValue(value, maxDepth = MAX_NESTING_DEPTH, depth =
   throw new Error(`Unsupported value type: ${typeof value}`);
 }
 
+export function assertOutputPathAllowed(targetPath, { force = false } = {}) {
+  const resolved = path.resolve(String(targetPath));
+  const dataDir = getDataDir();
+  if (isPathWithinOrEqual(resolved, dataDir)) {
+    const err = new Error(`Refusing to write output inside the Context Anything data store: ${resolved}. Choose a destination outside ${dataDir}.`);
+    err.code = 'OUTPUT_PATH_FORBIDDEN';
+    throw err;
+  }
+  if (fs.existsSync(resolved) && !force) {
+    const err = new Error(`Refusing to overwrite existing file without --force: ${resolved}`);
+    err.code = 'OUTPUT_EXISTS';
+    throw err;
+  }
+  return resolved;
+}
+
 export function atomicWriteFile(filePath, content, mode = 0o600) {
   const dir = path.dirname(filePath);
   ensurePrivateDir(dir);
@@ -288,7 +304,16 @@ export function atomicWriteFile(filePath, content, mode = 0o600) {
   } finally {
     fs.closeSync(fd);
   }
-  fs.renameSync(tmp, filePath);
+  try {
+    fs.renameSync(tmp, filePath);
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+      // Best-effort temp cleanup
+    }
+    throw err;
+  }
   if (process.platform !== 'win32') {
     try {
       fs.chmodSync(filePath, mode);
@@ -299,7 +324,14 @@ export function atomicWriteFile(filePath, content, mode = 0o600) {
 }
 
 export function atomicWriteJson(filePath, data) {
-  atomicWriteFile(filePath, JSON.stringify(data, null, 2) + '\n', 0o600);
+  const serialized = JSON.stringify(data, null, 2) + '\n';
+  const bytes = Buffer.byteLength(serialized, 'utf8');
+  if (bytes > MAX_JSON_BYTES) {
+    const err = new Error(`Refusing to write ${bytes} bytes: JSON size limit is ${MAX_JSON_BYTES} bytes (5 MB). Existing data was not modified.`);
+    err.code = 'PAYLOAD_TOO_LARGE';
+    throw err;
+  }
+  atomicWriteFile(filePath, serialized, 0o600);
 }
 
 export function canonicalize(value) {

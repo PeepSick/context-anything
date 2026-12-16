@@ -125,14 +125,15 @@ test('CLI: handoff, compact, and checkpoint emit metrics human line and --json f
       assert.equal(run(['decision', 'metrics-app', '--summary', `Decision number ${i} with a reasonably long summary`, '--selected', `Approach ${i} with detail`, '--rationale', `Because reason ${i} matters for the long run`]).status, 0);
     }
 
-    // handoff human + json
-    const handoffFile = path.join(dataDir, 'handoff.md');
+    // handoff human + json (output must live outside the data store; --force allows explicit overwrite)
+    const handoffDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctxa-metrics-out-'));
+    const handoffFile = path.join(handoffDir, 'handoff.md');
     const h = run(['handoff', 'metrics-app', '--to', 'manual', '--out', handoffFile]);
     assert.equal(h.status, 0, h.stderr);
     assert.match(h.stdout, /Context: ~[\d,]+ tokens → handoff ~[\d,]+ tokens \(-?\d+(?:\.\d+)?%\)/);
     assert.ok(h.stdout.includes('Estimated'));
     assert.ok(fs.existsSync(handoffFile));
-    const hj = run(['handoff', 'metrics-app', '--to', 'manual', '--out', handoffFile, '--json']);
+    const hj = run(['handoff', 'metrics-app', '--to', 'manual', '--out', handoffFile, '--force', '--json']);
     assert.equal(hj.status, 0, hj.stderr);
     const hJson = JSON.parse(hj.stdout);
     for (const f of REQUIRED_FIELDS) assert.ok(f in hJson, `handoff json missing ${f}`);
@@ -173,6 +174,7 @@ test('CLI: handoff, compact, and checkpoint emit metrics human line and --json f
     assert.ok(rJson.package && rJson.reconciliation);
   } finally {
     fs.rmSync(dataDir, { recursive: true, force: true });
+    if (typeof handoffDir !== 'undefined') fs.rmSync(handoffDir, { recursive: true, force: true });
   }
 });
 
