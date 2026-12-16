@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { spawnSync, execSync } from 'node:child_process';
+import { spawn, spawnSync, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'cli.mjs');
+const SERVER = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'server.mjs');
 const sha = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
 async function withCore(prefix) {
@@ -339,6 +340,152 @@ test('B4: pre-revoke raw, pre-update backup, pre-migration raw recovery and corr
     }
   } finally {
     await new Promise((resolve) => httpServer.server.close(resolve));
+    delete process.env.USB_CONTEXT_DIR;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+function startRealServerProcess(dataDir) {
+  const child = spawn(process.execPath, [SERVER, '--port', '0'], {
+    env: { ...process.env, USB_CONTEXT_DIR: dataDir },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk.toString(); });
+  child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+  const ready = new Promise((resolve, reject) => {
+    const deadline = Date.now() + 15000;
+    const timer = setInterval(() => {
+      const m = stdout.match(/http:\/\/127\.0\.0\.1:(\d+)/);
+      if (m) {
+        clearInterval(timer);
+        const port = Number(m[1]);
+        const runtimeFile = path.join(dataDir, 'runtime', `server-${port}.json`);
+        try {
+          const meta = JSON.parse(fs.readFileSync(runtimeFile, 'utf8'));
+          resolve({ port, apiToken: meta.apiToken, runtimeFile });
+        } catch (err) {
+          clearInterval(timer);
+          reject(new Error(`Server runtime auth file unreadable: ${err.message}; stderr=${stderr}`));
+        }
+        return;
+      }
+      if (child.exitCode !== null || Date.now() > deadline) {
+        clearInterval(timer);
+        reject(new Error(`HTTP server did not become ready (code=${child.exitCode}); stderr=${stderr}`));
+      }
+    }, 25);
+    child.once('error', (err) => { clearInterval(timer); reject(err); });
+    child.once('exit', (code) => {
+      if (!stdout.match(/http:\/\/127\.0\.0\.1:(\d+)/)) {
+        clearInterval(timer);
+        reject(new Error(`HTTP server exited early (code=${code}); stderr=${stderr}`));
+      }
+    });
+  });
+  const stop = async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    await new Promise((resolve) => {
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        resolve();
+      };
+      child.once('exit', finish);
+      child.once('close', finish);
+      try { child.kill('SIGTERM'); } catch { /* already gone */ }
+      const force = setTimeout(() => {
+        if (finished) return;
+        try { child.kill('SIGKILL'); } catch { /* already gone */ }
+        setTimeout(finish, 500);
+      }, 1500);
+      force.unref?.();
+    });
+  };
+  return { child, ready, stop };
+}
+
+test('B4 restart: a real separate HTTP server process restores a pre-update backup after restart with Bearer auth and no manual file changes', async () => {
+  const { core, dataDir } = await withCore('ctxa-b4-restart-');
+  const servers = [];
+  try {
+    core.createProject({ projectId: 'restart-app', name: 'Restart App' });
+    core.updateProjectFields('restart-app', { projectContext: { projectInstructions: 'OLD-INSTRUCTIONS' } });
+    core.updateProjectFields('restart-app', { projectContext: { projectInstructions: 'NEW-INSTRUCTIONS' } });
+    const backupsDir = core.getPaths().backupsDir;
+    const backupFile = fs.readdirSync(backupsDir).find((f) =>
+      f.startsWith('restart-app.') && f.endsWith('.backup.json') && fs.readFileSync(path.join(backupsDir, f), 'utf8').includes('OLD-INSTRUCTIONS')
+    );
+    assert.ok(backupFile, 'pre-update backup with OLD-INSTRUCTIONS must exist before restart');
+    const backupPath = path.join(backupsDir, backupFile);
+    const backupBytesBefore = fs.readFileSync(backupPath);
+    const backupShaBefore = sha(backupPath);
+    const backupPkg = JSON.parse(backupBytesBefore.toString('utf8'));
+
+    // First real HTTP server process: start, confirm ready, then stop it (process termination, not in-process close).
+    const first = startRealServerProcess(dataDir);
+    servers.push(first);
+    await first.ready;
+    await first.stop();
+
+    // Second fresh process on the same data directory: auth discovery + list + restore over HTTP.
+    const second = startRealServerProcess(dataDir);
+    servers.push(second);
+    const { port, apiToken } = await second.ready;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const headers = { Authorization: `Bearer ${apiToken}`, 'Content-Type': 'application/json' };
+    const unauth = await fetch(`${baseUrl}/api/backups?projectId=restart-app`);
+    assert.equal(unauth.status, 401);
+    const listRes = await fetch(`${baseUrl}/api/backups?projectId=restart-app`, { headers });
+    assert.equal(listRes.status, 200, await listRes.clone().text());
+    const listed = await listRes.json();
+    const found = listed.backups.find((b) => b.archiveFile === backupFile && b.archiveType === 'full-backup');
+    assert.ok(found, 'restarted server must list the pre-update backup via Bearer-authenticated HTTP');
+    assert.equal(found.integrityValid, true);
+    const restoreRes = await fetch(`${baseUrl}/api/backups/restore`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ archiveFile: backupFile, projectId: 'restart-app' })
+    });
+    assert.equal(restoreRes.status, 200, await restoreRes.clone().text());
+    const restoredRes = await restoreRes.json();
+    assert.equal(restoredRes.project.projectId, 'restart-app');
+    await second.stop();
+
+    // No manual filesystem manipulation occurred: the backup file bytes must remain byte-identical.
+    assert.equal(sha(backupPath), backupShaBefore, 'backup archive bytes must be untouched by restore');
+    assert.deepEqual(fs.readFileSync(backupPath), backupBytesBefore);
+
+    // Restored project returns to OLD instructions and keeps the original snapshot fields.
+    const restored = core.loadProject('restart-app');
+    assert.equal(restored.projectContext.projectInstructions, 'OLD-INSTRUCTIONS');
+    assert.equal(restored.userContext.provenance, backupPkg.userContext.provenance);
+    const verified = core.verifyProject('restart-app');
+    assert.equal(verified.cleanIntegrity, true);
+    assert.equal(verified.validSchema, true);
+
+    // Compare the restored project record against the backup package snapshot. Only the
+    // fields the product legitimately updates on restore (revision/updatedAt/integrity/coreIntegrity)
+    // are excluded; all snapshot fields must match exactly.
+    for (const key of ['name', 'userContext', 'projectContext', 'taskState', 'decisions', 'taskHistory', 'workingState', 'checkpoints']) {
+      assert.deepEqual(restored[key], backupPkg[key], `restored field ${key} must equal the pre-update backup snapshot`);
+    }
+    // Shared project fields from the backup package snapshot (package-only metadata such as
+    // packageId/sourceAgent/scope/createdAt/expiresAt/provenance is intentionally excluded).
+    const snapshotComparable = Object.fromEntries(
+      Object.entries(backupPkg).filter(([key]) => !['schemaVersion', 'packageType', 'packageId', 'workspaceId', 'projectId', 'sourceAgent', 'createdAt', 'expiresAt', 'parentCheckpointId', 'revision', 'scope', 'provenance', 'integrity'].includes(key))
+    );
+    const restoredComparable = Object.fromEntries(
+      Object.keys(snapshotComparable).map((key) => [key, restored[key]])
+    );
+    assert.deepEqual(restoredComparable, snapshotComparable, 'restored snapshot fields must be byte-for-byte equivalent to the backup record after excluding only product-updated revision/updatedAt/integrity/coreIntegrity fields');
+  } finally {
+    for (const s of servers) {
+      try { await s.stop(); } catch { /* best-effort cleanup */ }
+    }
     delete process.env.USB_CONTEXT_DIR;
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
