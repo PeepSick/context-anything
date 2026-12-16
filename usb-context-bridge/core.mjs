@@ -50,7 +50,11 @@ import {
   formatCompactPrompt,
   buildContextManifest,
   searchProjectContext,
-  approxTokens
+  approxTokens,
+  formatAdaptiveResume,
+  selectAdaptiveStrategy,
+  extractProjectRecord,
+  ADAPTIVE_MODEL
 } from './lib/compaction.mjs';
 import {
   measureContextTransfer,
@@ -93,6 +97,10 @@ export {
   buildContextManifest,
   searchProjectContext,
   approxTokens,
+  formatAdaptiveResume,
+  selectAdaptiveStrategy,
+  extractProjectRecord,
+  ADAPTIVE_MODEL,
   measureContextTransfer,
   measureProjectTransfer,
   formatContextMetricsLine,
@@ -2011,6 +2019,20 @@ function mergeProjects(existing, incoming) {
       pendingSteps: pending
     }
   };
+}
+
+export function getProjectRecord(projectId, recordId) {
+  const id = validateProjectId(projectId);
+  const project = loadProject(id);
+  const found = extractProjectRecord(project, recordId);
+  if (!found) {
+    const err = new Error(`Record not found: ${recordId}`);
+    err.code = 'RECORD_NOT_FOUND';
+    throw err;
+  }
+  const result = { projectId: id, recordId: found.id, kind: found.kind, record: found.record };
+  assertNoSecrets(result, 'targeted-record');
+  return result;
 }
 
 export function verifyProject(projectId) {

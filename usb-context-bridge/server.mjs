@@ -54,13 +54,16 @@ export const MCP_TOOLS = [
   },
   {
     name: 'usb_context_get',
-    description: 'Read the full validated project context (secret-scanned).',
+    description: 'Read the validated project, or one targeted record with recordId (DEC-*, cp-*, taskState.*, projectContext.*, taskHistory.N, ev-*).',
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       required: ['projectId'],
-      properties: { projectId: { type: 'string' } }
+      properties: {
+        projectId: { type: 'string' },
+        recordId: { type: 'string' }
+      }
     }
   },
   {
@@ -168,7 +171,10 @@ export const MCP_TOOLS = [
       properties: {
         projectId: { type: 'string' },
         format: { type: 'string', enum: ['markdown', 'prompt', 'json'], default: 'markdown' },
-        maxChars: { type: 'integer', minimum: 400, maximum: 200000 }
+        maxChars: { type: 'integer', minimum: 400, maximum: 200000 },
+        strategy: { type: 'string', enum: ['auto', 'full', 'compact', 'retrieval', 'hybrid'], default: 'auto' },
+        targetContextChars: { type: 'integer', minimum: 400, maximum: 100000000 },
+        taskType: { type: 'string' }
       }
     }
   },
@@ -231,7 +237,10 @@ export const MCP_TOOLS = [
         projectId: { type: 'string' },
         format: { type: 'string', enum: ['json', 'markdown', 'prompt'], default: 'json' },
         includeCheckpoints: { type: 'boolean', default: false },
-        maxChars: { type: 'integer', minimum: 400, maximum: 200000 }
+        maxChars: { type: 'integer', minimum: 400, maximum: 200000 },
+        strategy: { type: 'string', enum: ['auto', 'full', 'compact', 'retrieval', 'hybrid'], default: 'auto' },
+        targetContextChars: { type: 'integer', minimum: 400, maximum: 100000000 },
+        taskType: { type: 'string' }
       }
     }
   },
@@ -264,6 +273,26 @@ export const MCP_TOOLS = [
 
 function elapsedMsServer(startedAt) {
   return Math.max(0, Math.round((performance.now() - startedAt) * 100) / 100);
+}
+
+function withStrategyMetricsServer(metrics, strategy) {
+  return {
+    ...metrics,
+    strategyRequested: strategy.requested,
+    strategySelected: strategy.selected,
+    strategyReasonCode: strategy.reasonCode,
+    strategyReason: strategy.reason
+  };
+}
+
+function adaptiveArgs(args, defaultFormat) {
+  return {
+    format: args.format || defaultFormat,
+    strategy: args.strategy || 'auto',
+    targetContextChars: args.targetContextChars ?? null,
+    taskType: args.taskType || 'unknown',
+    maxChars: args.maxChars
+  };
 }
 
 const WRITE_TOOLS = new Set([
@@ -381,6 +410,9 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
 
       case 'usb_context_get': {
         const id = assertProjectAccess(args.projectId);
+        if (args.recordId) {
+          return core.getProjectRecord(id, args.recordId);
+        }
         const project = core.loadProject(id);
         core.assertNoSecrets(project, 'mcp-get');
         return project;
@@ -458,43 +490,39 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
         const id = assertProjectAccess(args.projectId);
         const project = core.loadProject(id);
         const rec = core.reconcileProject(id);
-        const fmt = args.format || 'markdown';
         const startedAt = performance.now();
-        if (fmt === 'json') {
+        const adaptive = core.formatAdaptiveResume(project, rec, adaptiveArgs(args, 'markdown'));
+        const strategy = adaptive.strategy;
+        if (adaptive.format === 'json') {
+          const includeCheckpoints = Boolean(args.includeCheckpoints) || strategy.selected === 'full';
           const outObj = {
             reconciliation: rec,
-            package: core.buildUniversalPackage(project),
-            manifest: core.buildContextManifest(project, rec, { maxChars: args.maxChars })
+            package: core.buildUniversalPackage(project, {
+              includeCheckpoints,
+              packageType: includeCheckpoints ? 'full-backup' : 'handoff'
+            }),
+            manifest: adaptive.manifest,
+            strategy
           };
           const text = JSON.stringify(outObj, null, 2);
-          const metrics = core.measureProjectTransfer({
+          const metrics = withStrategyMetricsServer(core.measureProjectTransfer({
             project,
             optimizedText: text,
             label: 'json',
             processingTimeMs: elapsedMsServer(startedAt)
-          });
+          }), strategy);
           const withMetrics = core.withContextMetrics(outObj, metrics);
           core.assertNoSecrets(withMetrics, 'mcp-resume-json');
           return withMetrics;
         }
-        if (fmt === 'prompt') {
-          const content = core.formatCompactPrompt(project, rec, { maxChars: args.maxChars });
-          const metrics = core.measureProjectTransfer({
-            project,
-            optimizedText: content,
-            label: 'compact',
-            processingTimeMs: elapsedMsServer(startedAt)
-          });
-          return core.withContextMetrics({ format: 'prompt', content }, metrics);
-        }
-        const content = core.formatMarkdownResume(project, rec, { maxChars: args.maxChars });
-        const metrics = core.measureProjectTransfer({
+        const label = adaptive.format === 'prompt' ? 'compact' : 'handoff';
+        const metrics = withStrategyMetricsServer(core.measureProjectTransfer({
           project,
-          optimizedText: content,
-          label: 'handoff',
+          optimizedText: adaptive.text,
+          label,
           processingTimeMs: elapsedMsServer(startedAt)
-        });
-        return core.withContextMetrics({ format: 'markdown', content }, metrics);
+        }), strategy);
+        return core.withContextMetrics({ format: adaptive.format, content: adaptive.text, manifest: adaptive.manifest, strategy }, metrics);
       }
 
       case 'usb_context_reconcile': {
@@ -545,40 +573,32 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
         const project = core.loadProject(id);
         const rec = core.reconcileProject(id);
         const startedAt = performance.now();
+        const adaptive = core.formatAdaptiveResume(project, rec, adaptiveArgs(args, 'json'));
+        const strategy = adaptive.strategy;
+        if (adaptive.format === 'markdown' || adaptive.format === 'prompt') {
+          const label = adaptive.format === 'prompt' ? 'compact' : 'handoff';
+          const metrics = withStrategyMetricsServer(core.measureProjectTransfer({
+            project,
+            optimizedText: adaptive.text,
+            label,
+            processingTimeMs: elapsedMsServer(startedAt)
+          }), strategy);
+          return core.withContextMetrics({ format: adaptive.format, content: adaptive.text, manifest: adaptive.manifest, strategy }, metrics);
+        }
+        const includeCheckpoints = Boolean(args.includeCheckpoints) || strategy.selected === 'full';
         const pkg = core.buildUniversalPackage(project, {
-          includeCheckpoints: Boolean(args.includeCheckpoints),
-          packageType: args.includeCheckpoints ? 'full-backup' : 'handoff'
+          includeCheckpoints,
+          packageType: includeCheckpoints ? 'full-backup' : 'handoff'
         });
-        if (args.format === 'markdown') {
-          const content = core.formatMarkdownResume(project, rec, { maxChars: args.maxChars });
-          const metrics = core.measureProjectTransfer({
-            project,
-            optimizedText: content,
-            label: 'handoff',
-            processingTimeMs: elapsedMsServer(startedAt)
-          });
-          return core.withContextMetrics({ format: 'markdown', content }, metrics);
-        }
-        if (args.format === 'prompt') {
-          const content = core.formatCompactPrompt(project, rec, { maxChars: args.maxChars });
-          const metrics = core.measureProjectTransfer({
-            project,
-            optimizedText: content,
-            label: 'compact',
-            processingTimeMs: elapsedMsServer(startedAt)
-          });
-          return core.withContextMetrics({ format: 'prompt', content }, metrics);
-        }
         core.assertNoSecrets(pkg, 'mcp-export-json');
-        const manifest = core.buildContextManifest(project, rec, { maxChars: args.maxChars });
         const text = JSON.stringify(pkg, null, 2);
-        const metrics = core.measureProjectTransfer({
+        const metrics = withStrategyMetricsServer(core.measureProjectTransfer({
           project,
           optimizedText: text,
           label: 'json',
           processingTimeMs: elapsedMsServer(startedAt)
-        });
-        return core.withContextMetrics({ format: 'json', package: pkg, manifest }, metrics);
+        }), strategy);
+        return core.withContextMetrics({ format: 'json', package: pkg, manifest: adaptive.manifest, strategy }, metrics);
       }
 
       default:

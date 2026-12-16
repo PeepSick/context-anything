@@ -72,6 +72,30 @@ function printMetrics(metrics, label) {
   console.log(line);
 }
 
+function adaptiveOptions(flags, defaultStrategy = 'auto') {
+  return {
+    strategy: flags.strategy || defaultStrategy,
+    targetContextChars: flags['target-context-chars'] !== undefined ? Number(flags['target-context-chars']) : null,
+    taskType: flags['task-type'] || 'unknown',
+    retrievalAvailable: flags['no-retrieval'] ? false : true,
+    maxChars: flags['max-chars'] !== undefined ? Number(flags['max-chars']) : undefined
+  };
+}
+
+function withStrategyMetrics(metrics, strategy) {
+  return {
+    ...metrics,
+    strategyRequested: strategy.requested,
+    strategySelected: strategy.selected,
+    strategyReasonCode: strategy.reasonCode,
+    strategyReason: strategy.reason
+  };
+}
+
+function printStrategy(strategy) {
+  console.log(`Strategy: ${strategy.selected.toUpperCase()} (${strategy.reasonCode}; requested=${strategy.requested}) — ${strategy.reason}`);
+}
+
 function printHelp() {
   console.log(`Context Anything CLI v${PKG.version}
 
@@ -83,20 +107,22 @@ Usage:
 Commands:
   doctor                                 Check installation health, Node LTS, Git, data dir, and schemas
   init       [--id id] [--name name] [--repo .] [--stack "..."] [--lang en|tr] [--overwrite]
-  status     [projectId] [--json]        List projects or inspect project status & live Git state
+  status     [projectId] [--record recordId] [--json]
+                                         List projects, inspect status, or fetch one targeted record
   task       <projectId> [flags]         Update structured task fields (--objective, --next, --done, --blocker, etc.)
   checkpoint <projectId> --agent <name>  Create a SHA-256 verified checkpoint (--label, --protect)
   decision   <projectId> --summary ...   Record a technical decision (--selected, --rationale, --critical, --pin)
-  resume     <projectId> [--format markdown|prompt|json] [--max-chars N] [--out file] [--force]
-  compact    <projectId> [--max-chars N] [--out file] [--json] [--force]
+  resume     <projectId> [--format markdown|prompt|json] [--strategy auto|full|compact|retrieval|hybrid]
+             [--target-context-chars N] [--task-type type] [--max-chars N] [--out file] [--force]
+  compact    <projectId> [--strategy auto|full|compact|retrieval|hybrid] [--max-chars N] [--out file] [--json] [--force]
   reconcile  <projectId> [--json]        Run accurate Git preflight (branch, commit, same-commit worktree)
   history    <projectId> [--json]        Show checkpoint history
   search     <projectId> <query>         Search objectives, steps, decisions, and checkpoints
   validate   <file.json> [--allow-legacy] Verify schema, SHA-256 integrity, expiration, and secrets
   verify     <projectId> [--json]        Verify stored project schema, checkpoint chain, and secrets
-  export     <projectId> [--format json|markdown|prompt] [--full] [--max-chars N] [--out file] [--force]
+  export     <projectId> [--format json|markdown|prompt] [--full] [--strategy ...] [--target-context-chars N] [--max-chars N] [--out file] [--force]
   import     <file.json> [--dry-run] [--strategy reject|new-project|merge|replace] [--confirm]
-  handoff    <projectId> --to <platform> [--out file] [--json] [--force]
+  handoff    <projectId> --to <platform> [--out file] [--json] [--force] [--strategy ...]
   recover    <projectId> [--checkpoint id] Inspect latest valid checkpoint without resetting Git
   relocate   <projectId> --repo <path>   Relocate project repository path across computers
   approve-repo <projectId>               Approve an imported local repoPath for automatic Git inspection
@@ -395,6 +421,12 @@ async function main() {
     case 'status': {
       const id = positionals[1];
       if (id) {
+        if (flags.record) {
+          const found = core.getProjectRecord(id, String(flags.record));
+          if (asJson) return out(found, true);
+          console.log(JSON.stringify(found.record));
+          return;
+        }
         const project = core.loadProject(id);
         core.assertNoSecrets(project, 'cli-status');
         const rec = core.reconcileProject(id);
@@ -495,29 +527,32 @@ async function main() {
     case 'compact': {
       const id = positionals[1];
       if (!id) throw new Error('projectId is required.');
-      const maxChars = flags['max-chars'] ? Number(flags['max-chars']) : undefined;
+      const opts = adaptiveOptions(flags, 'compact');
       const project = core.loadProject(id);
       const rec = core.reconcileProject(id);
       const startedAt = performance.now();
-      const text = core.formatCompactPrompt(project, rec, { maxChars });
-      const metrics = core.measureProjectTransfer({
+      const adaptive = core.formatAdaptiveResume(project, rec, { format: 'prompt', ...opts });
+      const text = adaptive.text;
+      const metrics = withStrategyMetrics(core.measureProjectTransfer({
         project,
         optimizedText: text,
         label: 'compact',
         processingTimeMs: elapsedMs(startedAt)
-      });
+      }), adaptive.strategy);
       if (flags.out) {
         writeUserOutput(String(flags.out), text + '\n', Boolean(flags.force));
-        if (asJson) out(core.withContextMetrics({ outFile: String(flags.out), preflight: rec.status }, metrics), true);
+        if (asJson) out(core.withContextMetrics({ outFile: String(flags.out), preflight: rec.status, strategy: adaptive.strategy }, metrics), true);
         else {
           console.log(`Compacted context written: ${flags.out} [Preflight: ${rec.status}]`);
           printMetrics(metrics, 'compact');
+          printStrategy(adaptive.strategy);
         }
       } else if (asJson) {
-        out(core.withContextMetrics({ content: text, preflight: rec.status }, metrics), true);
+        out(core.withContextMetrics({ content: text, preflight: rec.status, strategy: adaptive.strategy }, metrics), true);
       } else {
         console.log(text);
         printMetrics(metrics, 'compact');
+        printStrategy(adaptive.strategy);
       }
       break;
     }
@@ -610,66 +645,71 @@ async function main() {
       if (!['json', 'markdown', 'prompt'].includes(format)) {
         throw new Error(`Invalid format "${format}". Use: json, markdown, or prompt.`);
       }
-      const maxChars = flags['max-chars'] ? Number(flags['max-chars']) : undefined;
+      const opts = adaptiveOptions(flags, 'auto');
       const project = core.loadProject(id);
       const rec = core.reconcileProject(id);
-      const includeCheckpoints = Boolean(flags.full);
-      const pkg = core.buildUniversalPackage(project, {
-        includeCheckpoints,
-        packageType: includeCheckpoints ? 'full-backup' : 'handoff'
-      });
-
       const startedAt = performance.now();
       let text;
       let metrics = null;
       let metricsLabel = null;
+      let strategy = null;
+      let manifest = null;
       if (format === 'json') {
-        const manifest = core.buildContextManifest(project, rec, {
-          maxChars: Number.isFinite(maxChars) ? maxChars : 12000
+        const adaptive = core.formatAdaptiveResume(project, rec, { format: 'json', ...opts });
+        strategy = adaptive.strategy;
+        manifest = adaptive.manifest;
+        const includeCheckpoints = Boolean(flags.full) || strategy.selected === 'full';
+        const pkg = core.buildUniversalPackage(project, {
+          includeCheckpoints,
+          packageType: includeCheckpoints ? 'full-backup' : 'handoff'
         });
-        const obj = cmd === 'resume' ? { reconciliation: rec, package: pkg, manifest } : pkg;
-        text = JSON.stringify(obj, null, 2);
-        core.assertNoSecrets(text, 'json-export');
+        const obj = cmd === 'resume' ? { reconciliation: rec, package: pkg, manifest, strategy } : pkg;
         if (cmd === 'resume') {
-          const m = core.measureProjectTransfer({
+          const m = withStrategyMetrics(core.measureProjectTransfer({
             project,
-            optimizedText: text,
+            optimizedText: JSON.stringify(obj, null, 2),
             label: 'json',
             processingTimeMs: elapsedMs(startedAt)
-          });
+          }), strategy);
           metrics = m;
           metricsLabel = 'json';
-          const withMetrics = core.withContextMetrics(obj, m);
-          text = JSON.stringify(withMetrics, null, 2);
+          text = JSON.stringify(core.withContextMetrics(obj, m), null, 2);
+          core.assertNoSecrets(text, 'json-export');
+        } else {
+          text = JSON.stringify(obj, null, 2);
           core.assertNoSecrets(text, 'json-export');
         }
-      } else if (format === 'prompt') {
-        text = core.formatCompactPrompt(project, rec, { maxChars });
-        metrics = core.measureProjectTransfer({
-          project,
-          optimizedText: text,
-          label: 'compact',
-          processingTimeMs: elapsedMs(startedAt)
-        });
-        metricsLabel = 'compact';
       } else {
-        text = core.formatMarkdownResume(project, rec, { maxChars });
-        metrics = core.measureProjectTransfer({
+        const adaptive = core.formatAdaptiveResume(project, rec, { format, ...opts });
+        strategy = adaptive.strategy;
+        manifest = adaptive.manifest;
+        text = adaptive.text;
+        metrics = withStrategyMetrics(core.measureProjectTransfer({
           project,
           optimizedText: text,
-          label: 'handoff',
+          label: format === 'prompt' ? 'compact' : 'handoff',
           processingTimeMs: elapsedMs(startedAt)
-        });
-        metricsLabel = 'handoff';
+        }), strategy);
+        metricsLabel = format === 'prompt' ? 'compact' : 'handoff';
       }
 
       if (flags.out) {
         writeUserOutput(String(flags.out), text + '\n', Boolean(flags.force));
         console.log(`Written to: ${flags.out}`);
-        if (metrics && format !== 'json') printMetrics(metrics, metricsLabel);
+        if (metrics && format !== 'json') {
+          printMetrics(metrics, metricsLabel);
+          printStrategy(strategy);
+        } else if (strategy) {
+          printStrategy(strategy);
+        }
       } else {
         console.log(text);
-        if (metrics && format !== 'json') printMetrics(metrics, metricsLabel);
+        if (metrics && format !== 'json') {
+          printMetrics(metrics, metricsLabel);
+          printStrategy(strategy);
+        } else if (strategy && cmd === 'resume') {
+          // JSON resume is emitted as machine-readable stdout; strategy is inside it.
+        }
       }
       break;
     }
@@ -704,16 +744,16 @@ async function main() {
       if (!id) throw new Error('Usage: handoff <projectId> --to <platform>');
       const project = core.loadProject(id);
       const rec = core.reconcileProject(id);
+      const opts = adaptiveOptions(flags, 'auto');
       const startedAt = performance.now();
-      const md = core.formatMarkdownResume(project, rec, {
-        maxChars: flags['max-chars'] ? Number(flags['max-chars']) : undefined
-      });
-      const metrics = core.measureProjectTransfer({
+      const adaptive = core.formatAdaptiveResume(project, rec, { format: 'markdown', ...opts });
+      const md = adaptive.text;
+      const metrics = withStrategyMetrics(core.measureProjectTransfer({
         project,
         optimizedText: md,
         label: 'handoff',
         processingTimeMs: elapsedMs(startedAt)
-      });
+      }), adaptive.strategy);
       const outFile = flags.out || '.usb-context-resume.md';
       let handoffForce = Boolean(flags.force);
       if (!handoffForce && !flags.out) {
@@ -734,10 +774,11 @@ async function main() {
       }
       writeUserOutput(outFile, md + '\n', handoffForce);
       if (asJson) {
-        out(core.withContextMetrics({ target, outFile, preflight: rec.status }, metrics), true);
+        out(core.withContextMetrics({ target, outFile, preflight: rec.status, strategy: adaptive.strategy }, metrics), true);
       } else {
         console.log(`Handoff file ready (${target}): ${outFile} [Preflight: ${rec.status}]`);
         printMetrics(metrics, 'handoff');
+        printStrategy(adaptive.strategy);
         if (target === 'aider') {
           console.log(`Run: aider --read ${outFile}`);
         }

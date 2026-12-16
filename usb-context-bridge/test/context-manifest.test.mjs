@@ -99,8 +99,8 @@ test('context manifest: skipped records carry id, title, relevance, and MCP+CLI 
 
     assert.equal(manifest.retrieval.mcp, 'usb_context_get');
     assert.ok(manifest.retrieval.cli.includes('context-anything status manifest-app --json'));
-    assert.match(manifest.relevancePolicy['normal:budget'], /omitted for character budget.*priority normal/i);
-    assert.match(manifest.relevancePolicy['low:budget'], /omitted for character budget.*priority low/i);
+    assert.match(manifest.relevancePolicy['normal:budget'], /omitted for budget.*priority normal/i);
+    assert.match(manifest.relevancePolicy['low:budget'], /omitted for budget.*priority low/i);
     for (const entry of manifest.skipped) {
       assert.ok(entry.id, 'skipped entry needs an id');
       assert.ok(entry.title && entry.title.length > 0 && entry.title.length <= 72, `skipped entry ${entry.id} needs a compact topic/title`);
