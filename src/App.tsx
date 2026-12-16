@@ -346,7 +346,8 @@ export default function App() {
             code and 53% for Turkish (overall mean absolute error 41%, worst case 54%; real tokens were 1.4–2.2×
             the estimate). Reduction percentages reflect these estimated counts, not measured provider token usage
             or cost savings. `--max-chars` is enforced in characters, not estimated tokens; `approxTokens` is
-            display-only and does not guarantee a prompt fits a model's context window. If compaction leaves out a
+            display-only, the 1.4–2.2× range applies only to our measured samples and is not a guaranteed upper
+            bound, and the target model's actual context limit is your responsibility. If compaction leaves out a
             detail, the full project record is available through the{' '}
             <code className="font-mono text-slate-400">usb_context_get</code> MCP tool (or{' '}
             <code className="font-mono text-slate-400">context-anything export &lt;id&gt; --format json --full</code>{' '}
