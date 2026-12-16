@@ -168,9 +168,9 @@ Context Anything temel bağlam sıkıştırmayı içerir: aktif görevleri, teme
 
 ### Real-Time Context Transfer Metrics
 
-Her CLI aktarımı, MCP yanıtı ve panel aktarımı aynı yerel metrikleri gösterir: Original Context Tokens, Optimized Context Tokens, Tokens Saved, Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model ve Measurement Type.
+Her CLI aktarımı, MCP yanıtı ve panel aktarımı aynı yerel metrikleri gösterir: Original Context Tokens, Optimized Context Tokens, Estimated Tokens Saved (Measurement Type Exact olduğunda Tokens Saved olarak gösterilir), Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model ve Measurement Type.
 
-Sayımlar şimdilik **Estimated** olarak işaretlenir: orijinal ve optimize bağlam aynı yerleşik `approxTokens` tahmin edicisiyle ölçülür (`ceil(karakter sayısı / 4)`, CRLF/CR satır sonları normalize edilerek); çünkü pakette model tokenizer'ı yoktur. Metrikler harici ağ çağrısı veya ücretli API olmadan yerelde ölçülür; negatif tasarruf olduğu gibi gösterilir ve API maliyet tasarrufu olarak sunulmaz.
+Sayımlar şimdilik **Estimated** olarak işaretlenir: orijinal ve optimize bağlam aynı yerleşik `approxTokens` tahmin edicisiyle ölçülür (`ceil(karakter sayısı / 4)`, CRLF/CR satır sonları normalize edilerek); çünkü pakette model tokenizer'ı yoktur. Azalma pozitif yüzde olarak gösterilir (CLI satırında `(88.8% reduction)`, panelde `88.8%`); bağlam büyüdüğünde artış gizlenmeden ayrıca `36.4% increase` olarak gösterilir. JSON çıktısında `reductionPercentage` azalmada pozitif, büyümede negatif kalır. Metrikler harici ağ çağrısı veya ücretli API olmadan yerelde ölçülür ve API maliyet tasarrufu olarak sunulmaz.
 
 ## Varsayılan olarak yerel öncelikli
 

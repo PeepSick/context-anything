@@ -306,7 +306,7 @@ if (isDirect) {
   "core.mjs": "870af1d75b2bfadd8e7e35eaf33a5d665a89ca0dc1f5dce27bf112b34083aa1e",
   "cli.mjs": "9ff681cf8dc0d381cd22ca3d7e44cac876dfce707aae04ef1c8918ef98cafbfa",
   "server.mjs": "a2cbaf0fecd8cc2b4df27edd671f443f41c76c2b25fa97f0d00b4706c2a3265e",
-  "index.html": "ff01ad66bd1e97da90e292057bdf9762b912cb5418370626f7413eb966bab557",
+  "index.html": "8ef809ad4b412ef90901135dd22083e6b981362112f09b1fc67dc7c2306c0c5f",
   "lib/security.mjs": "c6308d21906fd0597aecf6a2d52bd5d5e57eaba9eb2e0e8253833107843d736e",
   "lib/lock.mjs": "141891e3d48ac7192c6ef945a97a1deac68c967192151a5ef8ff8d340e9003a9",
   "lib/schema.mjs": "e2d2b8cb2bc34c9e9f4dadc28bfce09f47ad081e18a8c399e8f520339648653c",
@@ -315,8 +315,8 @@ if (isDirect) {
   "lib/context-metrics.mjs": "fc98f593042da82c64d621184cb28a81df4844eee88851526b4ef93ab710ccae",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
-  "README.md": "59058ac732fbc868e98dfb4c3cda8baf19edff82a4e3f926c173b17f71acaa1a",
-  "README.tr.md": "e45d6451d03c8b787209086a834cee9555cd53c3b2ea208de642635e22b5019b",
+  "README.md": "c73e9cc55a57aaf444af0d9b360105f4614ec75dad6c3ca23cdc8694af90e8b5",
+  "README.tr.md": "a58c09bf2aa824592eb38b71f9d91da082262841077579c4aa3f61a59bd2e367",
   "USAGE.md": "fbcdac6793f0aca96ccb6cce979ed9ef77e58446ae832c8159d4b8461b58b9a0",
   "SECURITY.md": "af3d0688959e686570fbeb9a143439f3090e16fb5c61d1ae47aa76aa7b11634d",
   "CHANGELOG.md": "719f1a36ab8a3b6624f7bcc9ddb2826289ed7cebb029c5ae47ca17d9d8627f1b",
@@ -4046,7 +4046,7 @@ if (isDirectRun) {
             <div class="metric-note">estimated tokens</div>
           </div>
           <div class="metric-tile saved" id="mSavedTile">
-            <div class="metric-label">Tokens Saved</div>
+            <div class="metric-label" id="mSavedLabel">Estimated Tokens Saved</div>
             <div class="metric-value" id="mTokensSaved">—</div>
             <div class="metric-note" id="mTokensSavedNote">tokens</div>
           </div>
@@ -4358,6 +4358,7 @@ if (isDirectRun) {
     $('mSavedTile').classList.remove('negative');
     $('mReductionTile').classList.remove('negative');
     $('mTypeTile').classList.remove('exact');
+    $('mSavedLabel').textContent = 'Estimated Tokens Saved';
     $('mTokensSavedNote').textContent = 'tokens';
     $('mReductionNote').textContent = 'reduction';
     $('mTargetModel').textContent = 'Target model: —';
@@ -4407,8 +4408,11 @@ if (isDirectRun) {
 
   function renderMetrics(m) {
     if (!m) return;
+    const type = m.measurementType || 'Estimated';
+    const isExact = /^exact$/i.test(type);
     $('mOrigTokens').textContent = formatMetricInt(m.originalContextTokens);
     $('mOptTokens').textContent = formatMetricInt(m.optimizedContextTokens);
+    $('mSavedLabel').textContent = isExact ? 'Tokens Saved' : 'Estimated Tokens Saved';
 
     const saved = Number(m.tokensSaved);
     const savedNegative = Number.isFinite(saved) && saved < 0;
@@ -4420,8 +4424,8 @@ if (isDirectRun) {
     let pctText = '—';
     let pctNote = 'reduction';
     if (Number.isFinite(pct)) {
-      if (pct > 0) { pctText = `-${Math.abs(pct).toFixed(1)}%`; pctNote = 'reduction'; }
-      else if (pct < 0) { pctText = `+${Math.abs(pct).toFixed(1)}%`; pctNote = 'increase'; }
+      if (pct > 0) { pctText = `${Math.abs(pct).toFixed(1)}%`; pctNote = 'reduction'; }
+      else if (pct < 0) { pctText = `${Math.abs(pct).toFixed(1)}%`; pctNote = 'increase'; }
       else { pctText = '0.0%'; pctNote = 'no change'; }
     }
     $('mReduction').textContent = pctText;
@@ -4434,8 +4438,6 @@ if (isDirectRun) {
     $('mTokenizer').textContent = m.tokenizer || '—';
     $('mTargetModel').textContent = `Target model: ${m.targetModel || 'model-agnostic'}`;
 
-    const type = m.measurementType || 'Estimated';
-    const isExact = /^exact$/i.test(type);
     $('mMeasurementType').textContent = type;
     $('mTypeTile').classList.toggle('exact', isExact);
     $('mMeasurementNote').textContent = isExact ? 'model tokenizer' : 'no model tokenizer bundled';
@@ -8061,9 +8063,9 @@ Examples below use `context-anything`; the short alias is `ctxa`, and `usb-ctx` 
 
 ## Real-Time Context Transfer Metrics
 
-Every CLI transfer, MCP response, HTTP export/checkpoint response and dashboard transfer reports: Original Context Tokens, Optimized Context Tokens, Tokens Saved, Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model and Measurement Type.
+Every CLI transfer, MCP response, HTTP export/checkpoint response and dashboard transfer reports: Original Context Tokens, Optimized Context Tokens, Estimated Tokens Saved (shown as Tokens Saved when Measurement Type is Exact), Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model and Measurement Type.
 
-Counts are currently **Estimated**: both original and optimized context use the same local `approxTokens` estimator (`ceil(characters / 4)` after normalizing CRLF/CR line endings), because no model tokenizer is bundled in the zero-dependency package. Measurement is local and offline with no external network call or paid API; negative savings are shown as measured and are not presented as API-cost savings.
+Counts are currently **Estimated**: both original and optimized context use the same local `approxTokens` estimator (`ceil(characters / 4)` after normalizing CRLF/CR line endings), because no model tokenizer is bundled in the zero-dependency package. Reduction is shown as a positive percentage (`(88.8% reduction)` in the CLI line, `88.8%` in the dashboard); when the optimized context is larger, the increase is shown separately as `36.4% increase` instead of being hidden. In JSON output, `reductionPercentage` stays positive for a reduction and negative for an increase. Measurement is local and offline with no external network call or paid API; metrics are not presented as API-cost savings.
 
 ## License
 
@@ -8141,9 +8143,9 @@ Aşağıdaki örnekler `context-anything` kullanır; kısa diğer ad `ctxa`, esk
 
 ## Real-Time Context Transfer Metrics
 
-Her CLI aktarımı, MCP yanıtı, HTTP dışa aktarma/checkpoint yanıtı ve panel aktarımı şu metrikleri gösterir: Original Context Tokens, Optimized Context Tokens, Tokens Saved, Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model ve Measurement Type.
+Her CLI aktarımı, MCP yanıtı, HTTP dışa aktarma/checkpoint yanıtı ve panel aktarımı şu metrikleri gösterir: Original Context Tokens, Optimized Context Tokens, Estimated Tokens Saved (Measurement Type Exact olduğunda Tokens Saved olarak gösterilir), Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model ve Measurement Type.
 
-Sayımlar şimdilik **Estimated** olarak işaretlenir: orijinal ve optimize bağlam aynı yerel `approxTokens` tahmin edicisiyle ölçülür (`ceil(karakter sayısı / 4)`, CRLF/CR satır sonları normalize edilerek); çünkü sıfır bağımlılıklı pakette model tokenizer'ı yoktur. Ölçüm yerel ve çevrimdışıdır; harici ağ çağrısı veya ücretli API kullanılmaz. Negatif tasarruf olduğu gibi gösterilir ve API maliyet tasarrufu olarak sunulmaz.
+Sayımlar şimdilik **Estimated** olarak işaretlenir: orijinal ve optimize bağlam aynı yerel `approxTokens` tahmin edicisiyle ölçülür (`ceil(karakter sayısı / 4)`, CRLF/CR satır sonları normalize edilerek); çünkü sıfır bağımlılıklı pakette model tokenizer'ı yoktur. Azalma pozitif yüzde olarak gösterilir (CLI satırında `(88.8% reduction)`, panelde `88.8%`); bağlam büyüdüğünde artış gizlenmeden ayrıca `36.4% increase` olarak gösterilir. JSON çıktısında `reductionPercentage` azalmada pozitif, büyümede negatif kalır. Ölçüm yerel ve çevrimdışıdır; harici ağ çağrısı veya ücretli API kullanılmaz; metrikler API maliyet tasarrufu olarak sunulmaz.
 
 ## Lisans
 

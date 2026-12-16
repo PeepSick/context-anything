@@ -367,7 +367,7 @@
             <div class="metric-note">estimated tokens</div>
           </div>
           <div class="metric-tile saved" id="mSavedTile">
-            <div class="metric-label">Tokens Saved</div>
+            <div class="metric-label" id="mSavedLabel">Estimated Tokens Saved</div>
             <div class="metric-value" id="mTokensSaved">—</div>
             <div class="metric-note" id="mTokensSavedNote">tokens</div>
           </div>
@@ -679,6 +679,7 @@
     $('mSavedTile').classList.remove('negative');
     $('mReductionTile').classList.remove('negative');
     $('mTypeTile').classList.remove('exact');
+    $('mSavedLabel').textContent = 'Estimated Tokens Saved';
     $('mTokensSavedNote').textContent = 'tokens';
     $('mReductionNote').textContent = 'reduction';
     $('mTargetModel').textContent = 'Target model: —';
@@ -728,8 +729,11 @@
 
   function renderMetrics(m) {
     if (!m) return;
+    const type = m.measurementType || 'Estimated';
+    const isExact = /^exact$/i.test(type);
     $('mOrigTokens').textContent = formatMetricInt(m.originalContextTokens);
     $('mOptTokens').textContent = formatMetricInt(m.optimizedContextTokens);
+    $('mSavedLabel').textContent = isExact ? 'Tokens Saved' : 'Estimated Tokens Saved';
 
     const saved = Number(m.tokensSaved);
     const savedNegative = Number.isFinite(saved) && saved < 0;
@@ -741,8 +745,8 @@
     let pctText = '—';
     let pctNote = 'reduction';
     if (Number.isFinite(pct)) {
-      if (pct > 0) { pctText = `-${Math.abs(pct).toFixed(1)}%`; pctNote = 'reduction'; }
-      else if (pct < 0) { pctText = `+${Math.abs(pct).toFixed(1)}%`; pctNote = 'increase'; }
+      if (pct > 0) { pctText = `${Math.abs(pct).toFixed(1)}%`; pctNote = 'reduction'; }
+      else if (pct < 0) { pctText = `${Math.abs(pct).toFixed(1)}%`; pctNote = 'increase'; }
       else { pctText = '0.0%'; pctNote = 'no change'; }
     }
     $('mReduction').textContent = pctText;
@@ -755,8 +759,6 @@
     $('mTokenizer').textContent = m.tokenizer || '—';
     $('mTargetModel').textContent = `Target model: ${m.targetModel || 'model-agnostic'}`;
 
-    const type = m.measurementType || 'Estimated';
-    const isExact = /^exact$/i.test(type);
     $('mMeasurementType').textContent = type;
     $('mTypeTile').classList.toggle('exact', isExact);
     $('mMeasurementNote').textContent = isExact ? 'model tokenizer' : 'no model tokenizer bundled';

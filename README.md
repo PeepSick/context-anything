@@ -168,9 +168,9 @@ Context Anything includes basic context compaction: deterministic, size-bounded 
 
 ### Real-Time Context Transfer Metrics
 
-Every CLI transfer, MCP response and dashboard transfer reports the same local metrics: Original Context Tokens, Optimized Context Tokens, Tokens Saved, Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model and Measurement Type.
+Every CLI transfer, MCP response and dashboard transfer reports the same local metrics: Original Context Tokens, Optimized Context Tokens, Estimated Tokens Saved (shown as Tokens Saved when Measurement Type is Exact), Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model and Measurement Type.
 
-Counts are currently **Estimated**: both original and optimized context use the same built-in `approxTokens` estimator (`ceil(characters / 4)` after normalizing CRLF/CR line endings), because no model tokenizer is bundled. Metrics are measured locally without external network calls or paid APIs; negative savings are shown as measured and are not presented as API-cost savings.
+Counts are currently **Estimated**: both original and optimized context use the same built-in `approxTokens` estimator (`ceil(characters / 4)` after normalizing CRLF/CR line endings), because no model tokenizer is bundled. Reduction is shown as a positive percentage (`(88.8% reduction)` in the CLI line, `88.8%` in the dashboard); when the optimized context is larger, the increase is shown separately as `36.4% increase` instead of being hidden. In JSON output, `reductionPercentage` stays positive for a reduction and negative for an increase. Metrics are measured locally without external network calls or paid APIs and are not presented as API-cost savings.
 
 ## Local-first, by default
 

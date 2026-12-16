@@ -101,7 +101,7 @@ test('dashboard: transfer metrics card shows all nine fields, logo and honest ne
   const labels = [
     'Original Context Tokens',
     'Optimized Context Tokens',
-    'Tokens Saved',
+    'Estimated Tokens Saved',
     'Reduction Percentage',
     'Original Context Size (KB)',
     'Optimized Context Size (KB)',
@@ -112,7 +112,7 @@ test('dashboard: transfer metrics card shows all nine fields, logo and honest ne
   for (const label of labels) {
     assert.ok(card.includes(`>${label}<`), `Missing metrics label: ${label}`);
   }
-  for (const id of ['metricsLogo', 'metricsLive', 'metricsSub', 'mOrigTokens', 'mOptTokens', 'mTokensSaved', 'mReduction', 'mOrigSize', 'mOptSize', 'mProcessingTime', 'mTokenizer', 'mTargetModel', 'mMeasurementType', 'metricsMethod']) {
+  for (const id of ['metricsLogo', 'metricsLive', 'metricsSub', 'mOrigTokens', 'mOptTokens', 'mSavedLabel', 'mTokensSaved', 'mReduction', 'mOrigSize', 'mOptSize', 'mProcessingTime', 'mTokenizer', 'mTargetModel', 'mMeasurementType', 'metricsMethod']) {
     assert.ok(card.includes(`id="${id}"`), `Missing metrics element: ${id}`);
   }
   assert.ok(card.includes('class="metrics-logo"'));
@@ -123,8 +123,12 @@ test('dashboard: transfer metrics card shows all nine fields, logo and honest ne
   for (const field of ['originalContextTokens', 'optimizedContextTokens', 'tokensSaved', 'reductionPercentage', 'originalContextSizeKb', 'optimizedContextSizeKb', 'processingTimeMs', 'tokenizer', 'targetModel', 'measurementType', 'measurementMethod', 'transferType']) {
     assert.ok(html.includes(field), `Metrics renderer must consume ${field}`);
   }
-  assert.ok(html.includes("pctText = `+${Math.abs(pct).toFixed(1)}%`"), 'Negative reduction percentage must display as an increase');
+  assert.ok(html.includes("pctText = `${Math.abs(pct).toFixed(1)}%`; pctNote = 'reduction'"), 'Reduction percentage must display as a positive number');
+  assert.ok(html.includes("pctText = `${Math.abs(pct).toFixed(1)}%`; pctNote = 'increase'"), 'Context growth must display separately as an increase');
   assert.ok(html.includes("pctNote = 'increase'"));
+  assert.equal(html.includes("pctText = `-"), false, 'Reduction display must not use a negative sign');
+  assert.equal(html.includes("pctText = `+"), false, 'Increase display must not use a plus sign');
   assert.ok(html.includes("tokens (context grew)"), 'Negative savings must not be hidden');
+  assert.ok(html.includes("$('mSavedLabel').textContent = isExact ? 'Tokens Saved' : 'Estimated Tokens Saved'"), 'Saved label must follow Measurement Type');
   assert.ok(html.includes('applyMetrics(res.contextMetrics, metricsRequest)'), 'Metrics must update from detail/export/checkpoint responses');
 });
