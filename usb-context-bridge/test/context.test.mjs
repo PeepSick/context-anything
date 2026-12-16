@@ -38,9 +38,9 @@ test('context: init conflict, tampered/expired import rejection, strategies, com
     });
     for (let i = 1; i <= 8; i++) {
       core.recordDecision('main-app', {
-        summary: `Routine decision ${i}`,
-        selectedApproach: `Option ${i}`,
-        rationale: `Reason ${i}`,
+        summary: `Routine decision ${i} output format details`,
+        selectedApproach: `Option ${i} ${'o'.repeat(170)}`,
+        rationale: `Reason ${i} ${'r'.repeat(170)}`,
         autoCheckpoint: false
       });
     }
@@ -48,9 +48,11 @@ test('context: init conflict, tampered/expired import rejection, strategies, com
     // Compact prompt under tight budget MUST retain the older critical decision
     const proj = core.loadProject('main-app');
     const rec = core.reconcileProject('main-app');
-    const compact = core.formatCompactPrompt(proj, rec, { maxChars: 1300 });
+    const compact = core.formatCompactPrompt(proj, rec, { maxChars: 4200 });
     assert.ok(compact.includes('CRITICAL_AUTH_RULE'), 'Critical older decision must survive compaction');
     assert.ok(compact.includes('BUDGET WARNING'));
+    assert.ok(compact.includes('CONTEXT MANIFEST (JSON):'));
+    assert.ok(compact.includes('usb_context_get'));
 
     // Protected checkpoint survives GC
     const cpProt = core.createCheckpoint('main-app', {

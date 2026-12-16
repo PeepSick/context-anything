@@ -240,11 +240,107 @@ function renderProtectedMarkdownResume(project, reconciliation) {
   ].filter(Boolean).join('\n');
 }
 
-export function formatCompactPrompt(project, reconciliation, { maxChars = 12000 } = {}) {
-  assertNoSecrets(reconciliation, 'compact-prompt-reconciliation');
+function truncateInline(value, maxLen = 240) {
+  const text = inlineUntrusted(value, '');
+  if (!text) return '';
+  return text.length > maxLen ? `${text.slice(0, maxLen - 3)}...` : text;
+}
+
+function retrievalInstruction(projectId) {
+  return `usb_context_get (MCP) or context-anything status ${projectId} --json (CLI)`;
+}
+
+function buildDecisionManifestEntry(decision, projectId) {
+  return {
+    id: String(decision.id || ''),
+    kind: 'decision',
+    title: truncateInline(decision.summary, 240),
+    relevance: 'non-critical decision omitted for character budget; priority: normal (critical/pinned decisions always included in context)',
+    retrieval: retrievalInstruction(projectId)
+  };
+}
+
+function buildDetailCandidates(project) {
+  const ts = project.taskState || {};
+  const pc = project.projectContext || {};
+  const defs = [
+    {
+      id: 'taskState.completedSteps',
+      kind: 'detail',
+      line: `COMPLETED: ${inlineUntrustedList(ts.completedSteps, ' -> ')}`,
+      title: `Completed steps: ${inlineUntrustedList(ts.completedSteps, ' -> ')}`
+    }
+  ];
+  if (Array.isArray(ts.relevantFiles) && ts.relevantFiles.length) {
+    defs.push({
+      id: 'taskState.relevantFiles',
+      kind: 'detail',
+      line: `FILES: ${inlineUntrustedList(ts.relevantFiles, ', ')}`,
+      title: `Relevant files: ${inlineUntrustedList(ts.relevantFiles, ', ')}`
+    });
+  }
+  if (Array.isArray(ts.dependencies) && ts.dependencies.length) {
+    defs.push({
+      id: 'taskState.dependencies',
+      kind: 'detail',
+      line: `DEPENDENCIES: ${inlineUntrustedList(ts.dependencies, ', ')}`,
+      title: `Dependencies: ${inlineUntrustedList(ts.dependencies, ', ')}`
+    });
+  }
+  if (Array.isArray(pc.knownLimitations) && pc.knownLimitations.length) {
+    defs.push({
+      id: 'projectContext.knownLimitations',
+      kind: 'detail',
+      line: `KNOWN LIMITATIONS: ${inlineUntrustedList(pc.knownLimitations, '; ')}`,
+      title: `Known limitations: ${inlineUntrustedList(pc.knownLimitations, '; ')}`
+    });
+  }
+  if (pc.projectInstructions) {
+    defs.push({
+      id: 'projectContext.projectInstructions',
+      kind: 'detail',
+      line: framePromptUntrusted('PROJECT INSTRUCTIONS', pc.projectInstructions),
+      title: `Project instructions: ${inlineUntrusted(pc.projectInstructions, '')}`
+    });
+  }
+  return defs.map((def, index) => ({
+    ...def,
+    key: `t:${index}`,
+    manifestEntry: {
+      id: def.id,
+      kind: def.kind,
+      title: truncateInline(def.title, 240),
+      relevance: 'historical detail omitted for character budget; priority: low (protected context and critical/pinned decisions always included in context)',
+      retrieval: retrievalInstruction(project.projectId)
+    }
+  }));
+}
+
+function buildContextManifestObject(project, { budget, omittedDecisionEntries, omittedDetailEntries }) {
+  const projectId = String(project.projectId || '');
+  return {
+    schemaVersion: 1,
+    manifestType: 'context-manifest',
+    projectId,
+    budgetChars: budget,
+    protectedIncluded: true,
+    protectedPolicy: 'critical, pinned, and protected context is always included in context; never retrieval-only',
+    retrieval: {
+      mcp: 'usb_context_get',
+      cli: `context-anything status ${projectId} --json`
+    },
+    skipped: [
+      ...omittedDecisionEntries.map((entry) => entry.manifestEntry),
+      ...omittedDetailEntries.map((entry) => entry.manifestEntry)
+    ]
+  };
+}
+
+function planCompactPrompt(project, reconciliation, { maxChars = 12000 } = {}) {
   const { pinnedOrCritical, recentOthers } = selectPrioritizedDecisions(project.decisions || []);
   const protectedCtx = collectProtectedContext(project, reconciliation);
   const testStatus = protectedCtx.testStatus;
+  const projectId = String(project.projectId || '');
 
   // Tier 1: Protected context. These lines are mandatory in every compact output and are never trimmed.
   const essentialLines = [
@@ -277,93 +373,126 @@ export function formatCompactPrompt(project, reconciliation, { maxChars = 12000 
   const protectedText = protectedLines.join('\n');
   const budget = Number.isFinite(maxChars) && maxChars > 0 ? maxChars : 12000;
 
-  if (protectedText.length > budget) {
-    throw budgetInsufficientError(protectedText.length, budget, [
+  const decisionCandidates = recentOthers.slice().reverse().map((decision, revIndex) => ({
+    key: `d:${revIndex}`,
+    naturalOrder: recentOthers.length - 1 - revIndex,
+    id: String(decision.id || ''),
+    line: formatCompactDecisionLine(decision),
+    manifestEntry: buildDecisionManifestEntry(decision, projectId)
+  }));
+  const detailCandidates = buildDetailCandidates(project);
+  const allKeys = [
+    ...decisionCandidates.map((candidate) => candidate.key),
+    ...detailCandidates.map((candidate) => candidate.key)
+  ];
+
+  const render = (includedKeys) => {
+    const out = [...protectedLines];
+    const includedDecisions = decisionCandidates.filter((candidate) => includedKeys.has(candidate.key));
+    if (includedDecisions.length && protectedDecisionLines.length === 0) {
+      out.push('DECISIONS:');
+    }
+    for (const candidate of includedDecisions) out.push(candidate.line);
+    for (const candidate of detailCandidates) {
+      if (includedKeys.has(candidate.key)) out.push(candidate.line);
+    }
+    const omittedDecisionEntries = decisionCandidates
+      .filter((candidate) => !includedKeys.has(candidate.key))
+      .sort((a, b) => a.naturalOrder - b.naturalOrder);
+    const omittedDetailEntries = detailCandidates.filter((candidate) => !includedKeys.has(candidate.key));
+    const manifest = buildContextManifestObject(project, { budget, omittedDecisionEntries, omittedDetailEntries });
+
+    if (omittedDecisionEntries.length || omittedDetailEntries.length) {
+      const parts = [];
+      if (omittedDecisionEntries.length) parts.push(`${omittedDecisionEntries.length} non-critical decision(s)`);
+      if (omittedDetailEntries.length) parts.push(`${omittedDetailEntries.length} historical detail(s)`);
+      let idNote = '';
+      if (omittedDecisionEntries.length) {
+        const previewIds = omittedDecisionEntries.slice(0, 5).map((entry) => entry.id);
+        const rest = omittedDecisionEntries.length - previewIds.length;
+        const idList = previewIds.length
+          ? `${previewIds.join(', ')}${rest > 0 ? `, +${rest} more` : ''}`
+          : 'IDs unavailable';
+        idNote = ` Omitted decision IDs: ${idList}. Full record: usb_context_get (MCP) or context-anything status ${projectId} --json (CLI).`;
+      }
+      out.push(`[BUDGET WARNING: Compacted ${parts.join(' and ')} to fit ${budget} chars (~${approxTokens(budget)} tokens). Protected context preserved.${idNote}]`);
+    }
+    out.push('CONTEXT MANIFEST (JSON):', JSON.stringify(manifest));
+    return {
+      text: out.join('\n'),
+      manifest,
+      omittedDecisionEntries,
+      omittedDetailEntries
+    };
+  };
+
+  let includedKeys = new Set();
+  let current = render(includedKeys);
+
+  // If even the baseline (all optional records skipped) is over budget, include candidates
+  // whose full record is shorter than their manifest entry until no further reduction helps.
+  while (current.text.length > budget) {
+    let bestKey = null;
+    let best = current;
+    for (const key of allKeys) {
+      if (includedKeys.has(key)) continue;
+      const trialKeys = new Set(includedKeys);
+      trialKeys.add(key);
+      const trial = render(trialKeys);
+      if (trial.text.length < best.text.length) {
+        best = trial;
+        bestKey = key;
+      }
+    }
+    if (!bestKey) break;
+    includedKeys.add(bestKey);
+    current = best;
+  }
+
+  // Fill remaining budget greedily in priority order (newest non-critical decisions first, then details).
+  if (current.text.length <= budget) {
+    for (const key of allKeys) {
+      if (includedKeys.has(key)) continue;
+      const trialKeys = new Set(includedKeys);
+      trialKeys.add(key);
+      const trial = render(trialKeys);
+      if (trial.text.length <= budget) {
+        includedKeys.add(key);
+        current = trial;
+      }
+    }
+  }
+
+  return {
+    budget,
+    protectedTextLength: protectedText.length,
+    fits: current.text.length <= budget,
+    ...current
+  };
+}
+
+export function buildContextManifest(project, reconciliation, { maxChars = 12000 } = {}) {
+  const plan = planCompactPrompt(project, reconciliation, { maxChars });
+  assertNoSecrets(plan.manifest, 'context-manifest');
+  return plan.manifest;
+}
+
+export function formatCompactPrompt(project, reconciliation, { maxChars = 12000 } = {}) {
+  assertNoSecrets(reconciliation, 'compact-prompt-reconciliation');
+  const plan = planCompactPrompt(project, reconciliation, { maxChars });
+  if (plan.protectedTextLength > plan.budget) {
+    throw budgetInsufficientError(plan.protectedTextLength, plan.budget, [
       'critical/pinned decisions', 'security/approval rules', 'required approvals',
-      'active objective', 'acceptance criteria', 'blockers', 'failed verifications', 'pinned records'
+      'active objective', 'acceptance criteria', 'blockers', 'failed verifications', 'pinned records', 'protected checkpoints'
     ]);
   }
-
-  const outLines = [...protectedLines];
-  let remaining = budget - protectedText.length;
-  const warningReserve = 520 + String(project.projectId || '').length;
-  let omittedDecisions = 0;
-  let omittedDecisionIds = [];
-  let omittedDetails = 0;
-
-  // Tier 2: non-critical decisions may be omitted, always with an explicit warning.
-  const optionalDecisionEntries = recentOthers.slice().reverse().map((d) => ({
-    id: String(d.id || ''),
-    line: formatCompactDecisionLine(d)
-  }));
-  let decisionHeaderAdded = protectedDecisionLines.length > 0;
-  let includedOptionalDecisions = 0;
-  for (const entry of optionalDecisionEntries) {
-    const dl = entry.line;
-    const headerCost = decisionHeaderAdded ? 0 : 'DECISIONS:'.length + 1;
-    const needed = dl.length + 1 + headerCost;
-    if (remaining - warningReserve - needed >= 0) {
-      if (!decisionHeaderAdded) {
-        outLines.push('DECISIONS:');
-        decisionHeaderAdded = true;
-        remaining -= 'DECISIONS:'.length + 1;
-      }
-      outLines.push(dl);
-      remaining -= dl.length + 1;
-      includedOptionalDecisions++;
-    } else {
-      break;
-    }
+  if (!plan.fits) {
+    throw budgetInsufficientError(plan.text.length, plan.budget, [
+      'critical/pinned decisions', 'security/approval rules', 'required approvals',
+      'active objective', 'acceptance criteria', 'blockers', 'failed verifications', 'pinned records', 'protected checkpoints', 'Context Manifest for skipped records (id, title, relevance, retrieval)'
+    ]);
   }
-  const includedOptionalIds = new Set(optionalDecisionEntries.slice(0, includedOptionalDecisions).map((e) => e.id));
-  omittedDecisionIds = recentOthers.map((d) => String(d.id || '')).filter((id) => id && !includedOptionalIds.has(id));
-  omittedDecisions = optionalDecisionEntries.length - includedOptionalDecisions;
-
-  // Tier 3: historical details are optional and trimmed with an explicit warning.
-  const detailLines = [
-    `COMPLETED: ${inlineUntrustedList(project.taskState?.completedSteps, ' -> ')}`,
-    project.taskState?.relevantFiles?.length ? `FILES: ${inlineUntrustedList(project.taskState.relevantFiles, ', ')}` : '',
-    project.taskState?.dependencies?.length ? `DEPENDENCIES: ${inlineUntrustedList(project.taskState.dependencies, ', ')}` : '',
-    project.projectContext?.knownLimitations?.length ? `KNOWN LIMITATIONS: ${inlineUntrustedList(project.projectContext.knownLimitations, '; ')}` : '',
-    framePromptUntrusted('PROJECT INSTRUCTIONS', project.projectContext?.projectInstructions)
-  ].filter(Boolean);
-  let includedDetails = 0;
-  for (const det of detailLines) {
-    if (remaining - warningReserve - det.length - 1 >= 0) {
-      outLines.push(det);
-      remaining -= det.length + 1;
-      includedDetails++;
-    } else {
-      omittedDetails = detailLines.length - includedDetails;
-      break;
-    }
-  }
-
-  if (omittedDecisions || omittedDetails) {
-    const parts = [];
-    if (omittedDecisions) parts.push(`${omittedDecisions} non-critical decision(s)`);
-    if (omittedDetails) parts.push(`${omittedDetails} historical detail(s)`);
-    let idNote = '';
-    if (omittedDecisions) {
-      const previewIds = omittedDecisionIds.slice(0, 5);
-      const rest = omittedDecisionIds.length - previewIds.length;
-      const idList = previewIds.length
-        ? `${previewIds.join(', ')}${rest > 0 ? `, +${rest} more` : ''}`
-        : 'IDs unavailable';
-      idNote = ` Omitted decision IDs: ${idList}. Full record: usb_context_get (MCP) or context-anything status ${project.projectId} --json (CLI).`;
-    }
-    const budgetWarning = `[BUDGET WARNING: Compacted ${parts.join(' and ')} to fit ${budget} chars (~${approxTokens(budget)} tokens). Protected context preserved.${idNote}]`;
-    if (budgetWarning.length + 1 <= remaining) {
-      outLines.push(budgetWarning);
-    } else {
-      throw budgetInsufficientError(protectedText.length + budgetWarning.length + 1, budget, [
-        'critical/pinned decisions', 'security/approval rules', 'required approvals',
-        'active objective', 'acceptance criteria', 'blockers', 'failed verifications', 'pinned records', 'protected checkpoints', 'omission warning with decision IDs and retrieval instruction'
-      ]);
-    }
-  }
-
-  const finalPrompt = outLines.join('\n');
+  const finalPrompt = plan.text;
   assertNoSecrets(finalPrompt, 'compact-prompt-export');
   return finalPrompt;
 }

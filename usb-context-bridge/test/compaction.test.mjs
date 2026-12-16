@@ -65,7 +65,7 @@ test('compact: protected context is carried and never silently dropped when the 
       core.recordDecision('compact-proj', {
         summary: `Routine decision ${i}`,
         selectedApproach: `Option ${i}`,
-        rationale: `Routine rationale ${i}`,
+        rationale: `Routine rationale ${i} ${'r'.repeat(260)}`,
         autoCheckpoint: false
       });
     }
@@ -73,7 +73,7 @@ test('compact: protected context is carried and never silently dropped when the 
     const project = core.loadProject('compact-proj');
     const rec = core.reconcileProject('compact-proj');
 
-    const compact = core.formatCompactPrompt(project, rec, { maxChars: 2500 });
+    const compact = core.formatCompactPrompt(project, rec, { maxChars: 7200 });
     for (const needle of [
       'Ship secure login flow',
       'All auth tests pass',
@@ -89,7 +89,8 @@ test('compact: protected context is carried and never silently dropped when the 
     ]) {
       assert.ok(compact.includes(needle), `compact output must include protected value: ${needle}`);
     }
-    assert.ok(compact.length <= 2500, `compact output (${compact.length}) must not exceed maxChars`);
+    assert.ok(compact.length <= 7200, `compact output (${compact.length}) must not exceed maxChars`);
+    assert.ok(compact.includes('CONTEXT MANIFEST (JSON):'), 'compact output must embed machine-readable manifest');
     assert.ok(compact.includes('BUDGET WARNING'), 'trimming non-critical decisions must be explicit');
 
     assert.throws(
@@ -116,7 +117,7 @@ test('compact: protected context is carried and never silently dropped when the 
     const env = { ...process.env, USB_CONTEXT_DIR: dataDir };
     const okCli = spawnSync(
       process.execPath,
-      [path.join(ROOT, 'cli.mjs'), 'resume', 'compact-proj', '--format', 'prompt', '--max-chars', '4000'],
+      [path.join(ROOT, 'cli.mjs'), 'resume', 'compact-proj', '--format', 'prompt', '--max-chars', '7200'],
       { env, encoding: 'utf8' }
     );
     assert.equal(okCli.status, 0, okCli.stderr);
@@ -159,9 +160,9 @@ test('compact/markdown: omitted decision IDs, retrieval instruction, and protect
     });
     for (let i = 0; i < 12; i += 1) {
       core.recordDecision('fidelity-proj', {
-        summary: `Routine rule ${i} ${'x'.repeat(160)}`,
-        selectedApproach: `Option ${i} ${'y'.repeat(80)}`,
-        rationale: `Reason ${i} ${'z'.repeat(80)}`,
+        summary: `Routine rule ${i} output format: redactions=<n> token=`,
+        selectedApproach: `Option ${i} ${'y'.repeat(180)}`,
+        rationale: `Reason ${i} ${'z'.repeat(180)}`,
         autoCheckpoint: false
       });
     }
@@ -173,7 +174,7 @@ test('compact/markdown: omitted decision IDs, retrieval instruction, and protect
     });
     const project = core.loadProject('fidelity-proj');
     const rec = core.reconcileProject('fidelity-proj');
-    const budget = 2600;
+    const budget = 6000;
     const compact = core.formatCompactPrompt(project, rec, { maxChars: budget });
     assert.ok(compact.length <= budget, `compact (${compact.length}) must stay within ${budget}`);
     assert.ok(compact.includes('CRITICAL_KEEP'));

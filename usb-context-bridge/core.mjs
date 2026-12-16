@@ -46,6 +46,7 @@ import {
 import {
   formatMarkdownResume,
   formatCompactPrompt,
+  buildContextManifest,
   searchProjectContext,
   approxTokens
 } from './lib/compaction.mjs';
@@ -85,6 +86,7 @@ export {
   inspectGitRepo,
   formatMarkdownResume,
   formatCompactPrompt,
+  buildContextManifest,
   searchProjectContext,
   approxTokens,
   measureContextTransfer,
@@ -95,6 +97,17 @@ export {
 
 export const DATA_DIR = getDataDir();
 export const PROJECTS_DIR = getPaths().projectsDir;
+
+function sealProjectRecord(project) {
+  const { integrity: _ignoredIntegrity, ...rest } = project;
+  return {
+    ...rest,
+    integrity: {
+      algorithm: 'sha256-canonical-v1',
+      digest: sha256Canonical(rest)
+    }
+  };
+}
 
 function loadProjectRawUnsafe(projectId) {
   const file = projectFilePath(projectId);
@@ -114,11 +127,15 @@ export function loadProject(projectId, { autoMigrate = true } = {}) {
     return withProjectLock(projectId, 'migrate', () => {
       const fresh = loadProjectRawUnsafe(projectId);
       if (!isLegacyProject(fresh)) return validateProjectRecord(fresh);
-      createBackupSnapshot(fresh, 'pre-migration');
+      const { backupsDir } = ensureDirs();
+      const ts = new Date().toISOString().replace(/[:.]/g, '-');
+      const rawBackup = safePathWithin(backupsDir, `${projectId}.${ts}.${crypto.randomBytes(2).toString('hex')}.pre-migration.raw.json`);
+      fs.copyFileSync(projectFilePath(projectId), rawBackup);
       const migrated = migrateProjectRecord(fresh);
       migrated.revision = (fresh.revision || 0) + 1;
-      atomicWriteJson(projectFilePath(projectId), migrated);
-      return migrated;
+      const sealed = validateProjectRecord(sealProjectRecord(migrated));
+      atomicWriteJson(projectFilePath(projectId), sealed);
+      return sealed;
     });
   }
   return validateProjectRecord(parsed);
@@ -127,7 +144,7 @@ export function loadProject(projectId, { autoMigrate = true } = {}) {
 export function saveProject(project, { expectedRevision = null, operation = 'save' } = {}) {
   ensureDirs();
   validateProjectId(project.projectId);
-  const validated = validateProjectRecord(project);
+  const validated = validateProjectRecord(sealProjectRecord(project));
   assertNoSecrets(validated, 'project-save');
 
   return withProjectLock(validated.projectId, operation, () => {
@@ -152,8 +169,11 @@ export function saveProject(project, { expectedRevision = null, operation = 'sav
       validated.revision = validated.revision || 1;
     }
     validated.updatedAt = new Date().toISOString();
-    atomicWriteJson(fp, validated);
-    return validated;
+    delete validated.integrity;
+    const sealed = validateProjectRecord(sealProjectRecord(validated));
+    assertNoSecrets(sealed, 'project-save');
+    atomicWriteJson(fp, sealed);
+    return sealed;
   });
 }
 
@@ -179,9 +199,10 @@ export function createProject({ projectId, name, repoPath = '', stack = '', lang
         project.workingState = { ...project.workingState, ...git };
       }
     }
-    assertNoSecrets(project, 'project-init');
-    atomicWriteJson(fp, project);
-    return project;
+    const sealed = validateProjectRecord(sealProjectRecord(project));
+    assertNoSecrets(sealed, 'project-init');
+    atomicWriteJson(fp, sealed);
+    return sealed;
   });
 }
 
@@ -234,14 +255,18 @@ export function deleteProject(projectId) {
       err.code = 'PROJECT_NOT_FOUND';
       throw err;
     }
+    const { backupsDir } = ensureDirs();
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    const rawBackup = safePathWithin(backupsDir, `${safeId}.${ts}.${crypto.randomBytes(2).toString('hex')}.pre-revoke.raw.json`);
     try {
-      const existing = loadProjectRawUnsafe(safeId);
-      createBackupSnapshot(existing, 'pre-revoke');
-    } catch {
-      // Allow deleting corrupted project even if backup parse fails
+      fs.copyFileSync(fp, rawBackup);
+    } catch (err) {
+      const wrapped = new Error(`Could not create raw pre-revoke backup; project "${safeId}" was not deleted: ${err.message}`);
+      wrapped.code = 'BACKUP_FAILED';
+      throw wrapped;
     }
     fs.unlinkSync(fp);
-    return { deleted: true, projectId: safeId };
+    return { deleted: true, projectId: safeId, backupFile: rawBackup };
   });
 }
 
@@ -279,8 +304,10 @@ export function updateProjectFields(projectId, patch = {}, { expectedRevision = 
 
     updated.revision = (cur.revision || 1) + 1;
     updated.updatedAt = new Date().toISOString();
-    const validated = validateProjectRecord(updated);
+    const validated = validateProjectRecord(sealProjectRecord(updated));
     assertNoSecrets(validated, 'project-update');
+    // P0-1: archive the previous record before an update can replace any fields.
+    createBackupSnapshot(cur, 'pre-update-project');
     atomicWriteJson(projectFilePath(safeId), validated);
     return validated;
   });
@@ -412,7 +439,7 @@ export function updateTaskState(projectId, patch = {}, { expectedRevision = null
 
     project.revision = (project.revision || 1) + 1;
     project.updatedAt = new Date().toISOString();
-    const validated = validateProjectRecord(project);
+    const validated = validateProjectRecord(sealProjectRecord(project));
     assertNoSecrets(validated, 'task-update');
     atomicWriteJson(projectFilePath(safeId), validated);
     return { taskState: validated.taskState, revision: validated.revision };
@@ -544,7 +571,7 @@ export function createCheckpoint(projectId, opts = {}) {
     project.checkpoints = retainCheckpointsOrArchive(safeId, [...(project.checkpoints || []), cpCore], project.retentionPolicy, 'checkpoint-retention');
     project.revision = (project.revision || 1) + 1;
     project.updatedAt = new Date().toISOString();
-    const validated = validateProjectRecord(project);
+    const validated = validateProjectRecord(sealProjectRecord(project));
     assertNoSecrets(validated, 'checkpoint-save');
     atomicWriteJson(projectFilePath(safeId), validated);
     return cpCore;
@@ -604,7 +631,7 @@ export function recordDecision(projectId, { summary, problem = '', selectedAppro
 
     project.revision = (project.revision || 1) + 1;
     project.updatedAt = new Date().toISOString();
-    const validated = validateProjectRecord(project);
+    const validated = validateProjectRecord(sealProjectRecord(project));
     assertNoSecrets(validated, 'decision-save');
     atomicWriteJson(projectFilePath(safeId), validated);
     return dec;
@@ -633,10 +660,14 @@ export function buildUniversalPackage(project, {
   includeCheckpoints = false,
   expiresInHours = null
 } = {}) {
-  const effectiveScope = includeCheckpoints && !scope.includes('checkpoints')
-    ? [...scope, 'checkpoints']
-    : scope;
-  const latestCp = project.checkpoints?.[project.checkpoints.length - 1] || null;
+  const requestedCheckpoints = includeCheckpoints || scope.includes('checkpoints');
+  const protectedCheckpoints = (project.checkpoints || []).filter((cp) => cp && (cp.protected || cp.isProtected));
+  const effectiveScope = requestedCheckpoints
+    ? (scope.includes('checkpoints') ? scope : [...scope, 'checkpoints'])
+    : (protectedCheckpoints.length ? [...scope, 'checkpoints'] : scope);
+  const includedCheckpoints = requestedCheckpoints ? (project.checkpoints || []) : protectedCheckpoints;
+  const latestIncludedCp = includedCheckpoints[includedCheckpoints.length - 1] || null;
+  const latestCp = latestIncludedCp || project.checkpoints?.[project.checkpoints.length - 1] || null;
   const expiresAt = expiresInHours ? new Date(Date.now() + Number(expiresInHours) * 3600_000).toISOString() : null;
 
   const payload = {
@@ -658,7 +689,7 @@ export function buildUniversalPackage(project, {
     taskState: effectiveScope.includes('task') ? project.taskState : {},
     taskHistory: effectiveScope.includes('task') ? (project.taskHistory || []) : [],
     workingState: effectiveScope.includes('working') ? project.workingState : {},
-    checkpoints: effectiveScope.includes('checkpoints') ? (project.checkpoints || []) : [],
+    checkpoints: includedCheckpoints,
     provenance: {
       untrustedDataNotice: 'Imported context is historical/reported data. Independently verify workspace files, git state, and tests before acting. SHA-256 detects corruption/tampering against a digest, not cryptographic signer trust.',
       verificationStates: {
@@ -777,7 +808,7 @@ function buildImportedProjectRecord(targetId, src, existingApprovalRules = null)
     },
     checkpoints: Array.isArray(src.checkpoints) ? src.checkpoints : []
   };
-  const validated = validateProjectRecord(migrateProjectRecord(imported));
+  const validated = validateProjectRecord(sealProjectRecord(migrateProjectRecord(imported)));
   assertNoSecrets(validated, 'import-save');
   return validated;
 }
@@ -876,7 +907,7 @@ export function importPackage(rawPkg, {
       const merged = mergeProjects(existing, src);
       merged.revision = (existing.revision || 1) + 1;
       merged.updatedAt = new Date().toISOString();
-      const validated = validateProjectRecord(merged);
+      const validated = validateProjectRecord(sealProjectRecord(merged));
       assertNoSecrets(validated, 'import-merge');
       atomicWriteJson(targetPath, validated);
       return { project: validated, verifiedIntegrity: verified.verifiedIntegrity, kind: verified.kind, strategy };
@@ -1039,7 +1070,10 @@ export function gcCheckpoints(projectId, { dryRun = true, maxKeep = null } = {})
       createBackupSnapshot(project, 'pre-gc');
       project.checkpoints = after;
       project.revision = (project.revision || 1) + 1;
-      atomicWriteJson(projectFilePath(safeId), validateProjectRecord(project));
+      project.updatedAt = new Date().toISOString();
+      const validated = validateProjectRecord(sealProjectRecord(project));
+      assertNoSecrets(validated, 'gc-save');
+      atomicWriteJson(projectFilePath(safeId), validated);
     }
     return {
       projectId: safeId,
@@ -1075,8 +1109,10 @@ export function recoverProject(projectId, { checkpointId = null } = {}) {
     }
   }
 
-  // Validate remaining project metadata with valid checkpoints isolated
-  const cleanedRaw = { ...raw, checkpoints: validCheckpoints };
+  // Validate remaining project metadata with valid checkpoints isolated.
+  // Project-level integrity is intentionally not enforced here because recovery may remove corrupted checkpoints.
+  const { integrity: _rawIntegrity, ...rawWithoutIntegrity } = raw;
+  const cleanedRaw = { ...rawWithoutIntegrity, checkpoints: validCheckpoints };
   const safeProject = isLegacyProject(cleanedRaw)
     ? migrateProjectRecord(cleanedRaw)
     : validateProjectRecord(cleanedRaw);

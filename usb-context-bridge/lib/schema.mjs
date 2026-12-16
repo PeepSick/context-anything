@@ -64,7 +64,8 @@ const ALLOWED_PROJECT_KEYS = new Set([
   'decisions',
   'workingState',
   'checkpoints',
-  'migrationMeta'
+  'migrationMeta',
+  'integrity'
 ]);
 
 function assertNoProhibitedKeys(obj, depth = 0, pathStr = 'root') {
@@ -341,6 +342,19 @@ export function validateProjectRecord(project) {
     throw new Error(`Unsupported schemaVersion: "${project.schemaVersion}".`);
   }
   validateProjectId(project.projectId);
+  if (project.integrity !== undefined) {
+    if (!project.integrity || typeof project.integrity !== 'object' || Array.isArray(project.integrity)) {
+      throw new Error('Invalid project integrity metadata.');
+    }
+    if (project.integrity.algorithm !== 'sha256-canonical-v1' || typeof project.integrity.digest !== 'string' || !/^[0-9a-f]{64}$/i.test(project.integrity.digest)) {
+      throw new Error('Invalid project integrity algorithm or digest format.');
+    }
+    const { integrity, ...withoutIntegrity } = project;
+    const expected = sha256Canonical(withoutIntegrity);
+    if (integrity.digest.toLowerCase() !== expected) {
+      throw new Error(`Project integrity mismatch (expected ${expected.slice(0, 12)}..., got ${integrity.digest.slice(0, 12)}...). File may be accidentally corrupted or modified.`);
+    }
+  }
   assertString(project.name, 'name', { required: true, maxLen: 200 });
   assertIsoDate(project.createdAt, 'createdAt', { required: true });
   assertIsoDate(project.updatedAt, 'updatedAt', { required: true });

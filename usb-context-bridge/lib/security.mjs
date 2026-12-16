@@ -271,7 +271,13 @@ export function sanitizeParsedValue(value, maxDepth = MAX_NESTING_DEPTH, depth =
 }
 
 export function assertOutputPathAllowed(targetPath, { force = false } = {}) {
-  const resolved = path.resolve(String(targetPath));
+  const rawTarget = String(targetPath);
+  if (process.platform === 'win32' && (/^\\\\/.test(rawTarget) || /^\/\//.test(rawTarget))) {
+    const err = new Error(`Refusing to write to a UNC/device path on Windows: ${rawTarget}. Choose a local destination path.`);
+    err.code = 'OUTPUT_PATH_FORBIDDEN';
+    throw err;
+  }
+  const resolved = path.resolve(rawTarget);
   const dataDir = getDataDir();
   if (isPathWithinOrEqual(resolved, dataDir)) {
     const err = new Error(`Refusing to write output inside the Context Anything data store: ${resolved}. Choose a destination outside ${dataDir}.`);
@@ -304,15 +310,26 @@ export function atomicWriteFile(filePath, content, mode = 0o600) {
   } finally {
     fs.closeSync(fd);
   }
-  try {
-    fs.renameSync(tmp, filePath);
-  } catch (err) {
+  let renameError = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      fs.renameSync(tmp, filePath);
+      renameError = null;
+      break;
+    } catch (err) {
+      renameError = err;
+      const retryable = process.platform === 'win32' && ['EPERM', 'EACCES', 'EBUSY'].includes(err.code);
+      if (!retryable || attempt === 5) break;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * (attempt + 1));
+    }
+  }
+  if (renameError) {
     try {
       fs.unlinkSync(tmp);
     } catch {
       // Best-effort temp cleanup
     }
-    throw err;
+    throw renameError;
   }
   if (process.platform !== 'win32') {
     try {

@@ -303,15 +303,15 @@ if (isDirect) {
 ===FILE: __MANIFEST__.json===
 {
   "package.json": "0986bb037c8be74ae09c60302086b0e4555001aee077f9be9a31c7f4d7fe6ccd",
-  "core.mjs": "870af1d75b2bfadd8e7e35eaf33a5d665a89ca0dc1f5dce27bf112b34083aa1e",
-  "cli.mjs": "9ff681cf8dc0d381cd22ca3d7e44cac876dfce707aae04ef1c8918ef98cafbfa",
-  "server.mjs": "a2cbaf0fecd8cc2b4df27edd671f443f41c76c2b25fa97f0d00b4706c2a3265e",
+  "core.mjs": "dd20eace86fe271661b31cc35fd1cdad0de5aeee391745c641f8b78e1244371b",
+  "cli.mjs": "642e38483aea291dd130edbcd3c85581582d9c9b864835124049d2de3ce8e83c",
+  "server.mjs": "923ff4642a849beab18290a395389f4a33632a888bbbe9e0ff306fe3d171d175",
   "index.html": "8ef809ad4b412ef90901135dd22083e6b981362112f09b1fc67dc7c2306c0c5f",
-  "lib/security.mjs": "c6308d21906fd0597aecf6a2d52bd5d5e57eaba9eb2e0e8253833107843d736e",
+  "lib/security.mjs": "c49bacf25de4ad02dfc4adb572e60bc8ecdf6bba4098da15b0f90b35ee7e99f1",
   "lib/lock.mjs": "141891e3d48ac7192c6ef945a97a1deac68c967192151a5ef8ff8d340e9003a9",
-  "lib/schema.mjs": "e2d2b8cb2bc34c9e9f4dadc28bfce09f47ad081e18a8c399e8f520339648653c",
+  "lib/schema.mjs": "1223735d159a80b3f5a1a27f8f5f68a39c56ba81fcbead533b442f86e3e0c1d5",
   "lib/git.mjs": "27c9e149eca8cbcef0fa8a74df2bfd85999c3ba1926b86f4c5538edf8ec28cbe",
-  "lib/compaction.mjs": "291a857c7b2ad04f9f53c16ae571b3b0841de786a9335aa22bb765708b6296e1",
+  "lib/compaction.mjs": "48b363f9edd8bf87d0b2872dc8331519f34628f831ba9476149fa47b27a70486",
   "lib/context-metrics.mjs": "b39775fd480ff936a54bddf19df1c6daf7184302261982743418124fd5490ca5",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
@@ -438,6 +438,7 @@ import {
 import {
   formatMarkdownResume,
   formatCompactPrompt,
+  buildContextManifest,
   searchProjectContext,
   approxTokens
 } from './lib/compaction.mjs';
@@ -477,6 +478,7 @@ export {
   inspectGitRepo,
   formatMarkdownResume,
   formatCompactPrompt,
+  buildContextManifest,
   searchProjectContext,
   approxTokens,
   measureContextTransfer,
@@ -487,6 +489,17 @@ export {
 
 export const DATA_DIR = getDataDir();
 export const PROJECTS_DIR = getPaths().projectsDir;
+
+function sealProjectRecord(project) {
+  const { integrity: _ignoredIntegrity, ...rest } = project;
+  return {
+    ...rest,
+    integrity: {
+      algorithm: 'sha256-canonical-v1',
+      digest: sha256Canonical(rest)
+    }
+  };
+}
 
 function loadProjectRawUnsafe(projectId) {
   const file = projectFilePath(projectId);
@@ -506,11 +519,15 @@ export function loadProject(projectId, { autoMigrate = true } = {}) {
     return withProjectLock(projectId, 'migrate', () => {
       const fresh = loadProjectRawUnsafe(projectId);
       if (!isLegacyProject(fresh)) return validateProjectRecord(fresh);
-      createBackupSnapshot(fresh, 'pre-migration');
+      const { backupsDir } = ensureDirs();
+      const ts = new Date().toISOString().replace(/[:.]/g, '-');
+      const rawBackup = safePathWithin(backupsDir, `${projectId}.${ts}.${crypto.randomBytes(2).toString('hex')}.pre-migration.raw.json`);
+      fs.copyFileSync(projectFilePath(projectId), rawBackup);
       const migrated = migrateProjectRecord(fresh);
       migrated.revision = (fresh.revision || 0) + 1;
-      atomicWriteJson(projectFilePath(projectId), migrated);
-      return migrated;
+      const sealed = validateProjectRecord(sealProjectRecord(migrated));
+      atomicWriteJson(projectFilePath(projectId), sealed);
+      return sealed;
     });
   }
   return validateProjectRecord(parsed);
@@ -519,7 +536,7 @@ export function loadProject(projectId, { autoMigrate = true } = {}) {
 export function saveProject(project, { expectedRevision = null, operation = 'save' } = {}) {
   ensureDirs();
   validateProjectId(project.projectId);
-  const validated = validateProjectRecord(project);
+  const validated = validateProjectRecord(sealProjectRecord(project));
   assertNoSecrets(validated, 'project-save');
 
   return withProjectLock(validated.projectId, operation, () => {
@@ -544,8 +561,11 @@ export function saveProject(project, { expectedRevision = null, operation = 'sav
       validated.revision = validated.revision || 1;
     }
     validated.updatedAt = new Date().toISOString();
-    atomicWriteJson(fp, validated);
-    return validated;
+    delete validated.integrity;
+    const sealed = validateProjectRecord(sealProjectRecord(validated));
+    assertNoSecrets(sealed, 'project-save');
+    atomicWriteJson(fp, sealed);
+    return sealed;
   });
 }
 
@@ -571,9 +591,10 @@ export function createProject({ projectId, name, repoPath = '', stack = '', lang
         project.workingState = { ...project.workingState, ...git };
       }
     }
-    assertNoSecrets(project, 'project-init');
-    atomicWriteJson(fp, project);
-    return project;
+    const sealed = validateProjectRecord(sealProjectRecord(project));
+    assertNoSecrets(sealed, 'project-init');
+    atomicWriteJson(fp, sealed);
+    return sealed;
   });
 }
 
@@ -626,14 +647,18 @@ export function deleteProject(projectId) {
       err.code = 'PROJECT_NOT_FOUND';
       throw err;
     }
+    const { backupsDir } = ensureDirs();
+    const ts = new Date().toISOString().replace(/[:.]/g, '-');
+    const rawBackup = safePathWithin(backupsDir, `${safeId}.${ts}.${crypto.randomBytes(2).toString('hex')}.pre-revoke.raw.json`);
     try {
-      const existing = loadProjectRawUnsafe(safeId);
-      createBackupSnapshot(existing, 'pre-revoke');
-    } catch {
-      // Allow deleting corrupted project even if backup parse fails
+      fs.copyFileSync(fp, rawBackup);
+    } catch (err) {
+      const wrapped = new Error(`Could not create raw pre-revoke backup; project "${safeId}" was not deleted: ${err.message}`);
+      wrapped.code = 'BACKUP_FAILED';
+      throw wrapped;
     }
     fs.unlinkSync(fp);
-    return { deleted: true, projectId: safeId };
+    return { deleted: true, projectId: safeId, backupFile: rawBackup };
   });
 }
 
@@ -671,8 +696,10 @@ export function updateProjectFields(projectId, patch = {}, { expectedRevision = 
 
     updated.revision = (cur.revision || 1) + 1;
     updated.updatedAt = new Date().toISOString();
-    const validated = validateProjectRecord(updated);
+    const validated = validateProjectRecord(sealProjectRecord(updated));
     assertNoSecrets(validated, 'project-update');
+    // P0-1: archive the previous record before an update can replace any fields.
+    createBackupSnapshot(cur, 'pre-update-project');
     atomicWriteJson(projectFilePath(safeId), validated);
     return validated;
   });
@@ -804,7 +831,7 @@ export function updateTaskState(projectId, patch = {}, { expectedRevision = null
 
     project.revision = (project.revision || 1) + 1;
     project.updatedAt = new Date().toISOString();
-    const validated = validateProjectRecord(project);
+    const validated = validateProjectRecord(sealProjectRecord(project));
     assertNoSecrets(validated, 'task-update');
     atomicWriteJson(projectFilePath(safeId), validated);
     return { taskState: validated.taskState, revision: validated.revision };
@@ -936,7 +963,7 @@ export function createCheckpoint(projectId, opts = {}) {
     project.checkpoints = retainCheckpointsOrArchive(safeId, [...(project.checkpoints || []), cpCore], project.retentionPolicy, 'checkpoint-retention');
     project.revision = (project.revision || 1) + 1;
     project.updatedAt = new Date().toISOString();
-    const validated = validateProjectRecord(project);
+    const validated = validateProjectRecord(sealProjectRecord(project));
     assertNoSecrets(validated, 'checkpoint-save');
     atomicWriteJson(projectFilePath(safeId), validated);
     return cpCore;
@@ -996,7 +1023,7 @@ export function recordDecision(projectId, { summary, problem = '', selectedAppro
 
     project.revision = (project.revision || 1) + 1;
     project.updatedAt = new Date().toISOString();
-    const validated = validateProjectRecord(project);
+    const validated = validateProjectRecord(sealProjectRecord(project));
     assertNoSecrets(validated, 'decision-save');
     atomicWriteJson(projectFilePath(safeId), validated);
     return dec;
@@ -1025,10 +1052,14 @@ export function buildUniversalPackage(project, {
   includeCheckpoints = false,
   expiresInHours = null
 } = {}) {
-  const effectiveScope = includeCheckpoints && !scope.includes('checkpoints')
-    ? [...scope, 'checkpoints']
-    : scope;
-  const latestCp = project.checkpoints?.[project.checkpoints.length - 1] || null;
+  const requestedCheckpoints = includeCheckpoints || scope.includes('checkpoints');
+  const protectedCheckpoints = (project.checkpoints || []).filter((cp) => cp && (cp.protected || cp.isProtected));
+  const effectiveScope = requestedCheckpoints
+    ? (scope.includes('checkpoints') ? scope : [...scope, 'checkpoints'])
+    : (protectedCheckpoints.length ? [...scope, 'checkpoints'] : scope);
+  const includedCheckpoints = requestedCheckpoints ? (project.checkpoints || []) : protectedCheckpoints;
+  const latestIncludedCp = includedCheckpoints[includedCheckpoints.length - 1] || null;
+  const latestCp = latestIncludedCp || project.checkpoints?.[project.checkpoints.length - 1] || null;
   const expiresAt = expiresInHours ? new Date(Date.now() + Number(expiresInHours) * 3600_000).toISOString() : null;
 
   const payload = {
@@ -1050,7 +1081,7 @@ export function buildUniversalPackage(project, {
     taskState: effectiveScope.includes('task') ? project.taskState : {},
     taskHistory: effectiveScope.includes('task') ? (project.taskHistory || []) : [],
     workingState: effectiveScope.includes('working') ? project.workingState : {},
-    checkpoints: effectiveScope.includes('checkpoints') ? (project.checkpoints || []) : [],
+    checkpoints: includedCheckpoints,
     provenance: {
       untrustedDataNotice: 'Imported context is historical/reported data. Independently verify workspace files, git state, and tests before acting. SHA-256 detects corruption/tampering against a digest, not cryptographic signer trust.',
       verificationStates: {
@@ -1169,7 +1200,7 @@ function buildImportedProjectRecord(targetId, src, existingApprovalRules = null)
     },
     checkpoints: Array.isArray(src.checkpoints) ? src.checkpoints : []
   };
-  const validated = validateProjectRecord(migrateProjectRecord(imported));
+  const validated = validateProjectRecord(sealProjectRecord(migrateProjectRecord(imported)));
   assertNoSecrets(validated, 'import-save');
   return validated;
 }
@@ -1268,7 +1299,7 @@ export function importPackage(rawPkg, {
       const merged = mergeProjects(existing, src);
       merged.revision = (existing.revision || 1) + 1;
       merged.updatedAt = new Date().toISOString();
-      const validated = validateProjectRecord(merged);
+      const validated = validateProjectRecord(sealProjectRecord(merged));
       assertNoSecrets(validated, 'import-merge');
       atomicWriteJson(targetPath, validated);
       return { project: validated, verifiedIntegrity: verified.verifiedIntegrity, kind: verified.kind, strategy };
@@ -1431,7 +1462,10 @@ export function gcCheckpoints(projectId, { dryRun = true, maxKeep = null } = {})
       createBackupSnapshot(project, 'pre-gc');
       project.checkpoints = after;
       project.revision = (project.revision || 1) + 1;
-      atomicWriteJson(projectFilePath(safeId), validateProjectRecord(project));
+      project.updatedAt = new Date().toISOString();
+      const validated = validateProjectRecord(sealProjectRecord(project));
+      assertNoSecrets(validated, 'gc-save');
+      atomicWriteJson(projectFilePath(safeId), validated);
     }
     return {
       projectId: safeId,
@@ -1467,8 +1501,10 @@ export function recoverProject(projectId, { checkpointId = null } = {}) {
     }
   }
 
-  // Validate remaining project metadata with valid checkpoints isolated
-  const cleanedRaw = { ...raw, checkpoints: validCheckpoints };
+  // Validate remaining project metadata with valid checkpoints isolated.
+  // Project-level integrity is intentionally not enforced here because recovery may remove corrupted checkpoints.
+  const { integrity: _rawIntegrity, ...rawWithoutIntegrity } = raw;
+  const cleanedRaw = { ...rawWithoutIntegrity, checkpoints: validCheckpoints };
   const safeProject = isLegacyProject(cleanedRaw)
     ? migrateProjectRecord(cleanedRaw)
     : validateProjectRecord(cleanedRaw);
@@ -2181,7 +2217,10 @@ async function main() {
       let metrics = null;
       let metricsLabel = null;
       if (format === 'json') {
-        const obj = cmd === 'resume' ? { reconciliation: rec, package: pkg } : pkg;
+        const manifest = core.buildContextManifest(project, rec, {
+          maxChars: Number.isFinite(maxChars) ? maxChars : 12000
+        });
+        const obj = cmd === 'resume' ? { reconciliation: rec, package: pkg, manifest } : pkg;
         text = JSON.stringify(obj, null, 2);
         core.assertNoSecrets(text, 'json-export');
         if (cmd === 'resume') {
@@ -2269,7 +2308,24 @@ async function main() {
         processingTimeMs: elapsedMs(startedAt)
       });
       const outFile = flags.out || '.usb-context-resume.md';
-      writeUserOutput(outFile, md + '\n', Boolean(flags.force));
+      let handoffForce = Boolean(flags.force);
+      if (!handoffForce && !flags.out) {
+        const defaultTarget = core.assertOutputPathAllowed(outFile, { force: true });
+        if (fs.existsSync(defaultTarget)) {
+          try {
+            const existingPrefix = fs.readFileSync(defaultTarget, 'utf8').slice(0, 200);
+            if (
+              existingPrefix.startsWith('# Context Anything — Universal Resume Package') ||
+              existingPrefix.startsWith('# USB Context Bridge')
+            ) {
+              handoffForce = true;
+            }
+          } catch {
+            // Non-readable existing files still require --force.
+          }
+        }
+      }
+      writeUserOutput(outFile, md + '\n', handoffForce);
       if (asJson) {
         out(core.withContextMetrics({ target, outFile, preflight: rec.status }, metrics), true);
       } else {
@@ -2895,7 +2951,11 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
         const fmt = args.format || 'markdown';
         const startedAt = performance.now();
         if (fmt === 'json') {
-          const outObj = { reconciliation: rec, package: core.buildUniversalPackage(project) };
+          const outObj = {
+            reconciliation: rec,
+            package: core.buildUniversalPackage(project),
+            manifest: core.buildContextManifest(project, rec, { maxChars: args.maxChars })
+          };
           const text = JSON.stringify(outObj, null, 2);
           const metrics = core.measureProjectTransfer({
             project,
@@ -2982,6 +3042,7 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
           return core.withContextMetrics({ format: 'prompt', content }, metrics);
         }
         core.assertNoSecrets(pkg, 'mcp-export-json');
+        const manifest = core.buildContextManifest(project, rec, { maxChars: args.maxChars });
         const text = JSON.stringify(pkg, null, 2);
         const metrics = core.measureProjectTransfer({
           project,
@@ -2989,7 +3050,7 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
           label: 'json',
           processingTimeMs: elapsedMsServer(startedAt)
         });
-        return core.withContextMetrics({ format: 'json', package: pkg }, metrics);
+        return core.withContextMetrics({ format: 'json', package: pkg, manifest }, metrics);
       }
 
       default:
@@ -3541,7 +3602,10 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
               processingTimeMs: elapsedMsServer(startedAt)
             });
           }
-          return sendJson(res, 200, core.withContextMetrics({ format, includeCheckpoints, output }, metrics));
+          const manifest = core.buildContextManifest(project, rec, {
+            maxChars: Number.isFinite(maxChars) ? maxChars : 12000
+          });
+          return sendJson(res, 200, core.withContextMetrics({ format, includeCheckpoints, output, manifest }, metrics));
         }
         if (action === 'recover' && req.method === 'GET') {
           const cpId = url.searchParams.get('checkpointId') || null;
@@ -5613,7 +5677,13 @@ export function sanitizeParsedValue(value, maxDepth = MAX_NESTING_DEPTH, depth =
 }
 
 export function assertOutputPathAllowed(targetPath, { force = false } = {}) {
-  const resolved = path.resolve(String(targetPath));
+  const rawTarget = String(targetPath);
+  if (process.platform === 'win32' && (/^\\\\/.test(rawTarget) || /^\/\//.test(rawTarget))) {
+    const err = new Error(`Refusing to write to a UNC/device path on Windows: ${rawTarget}. Choose a local destination path.`);
+    err.code = 'OUTPUT_PATH_FORBIDDEN';
+    throw err;
+  }
+  const resolved = path.resolve(rawTarget);
   const dataDir = getDataDir();
   if (isPathWithinOrEqual(resolved, dataDir)) {
     const err = new Error(`Refusing to write output inside the Context Anything data store: ${resolved}. Choose a destination outside ${dataDir}.`);
@@ -5646,15 +5716,26 @@ export function atomicWriteFile(filePath, content, mode = 0o600) {
   } finally {
     fs.closeSync(fd);
   }
-  try {
-    fs.renameSync(tmp, filePath);
-  } catch (err) {
+  let renameError = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      fs.renameSync(tmp, filePath);
+      renameError = null;
+      break;
+    } catch (err) {
+      renameError = err;
+      const retryable = process.platform === 'win32' && ['EPERM', 'EACCES', 'EBUSY'].includes(err.code);
+      if (!retryable || attempt === 5) break;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * (attempt + 1));
+    }
+  }
+  if (renameError) {
     try {
       fs.unlinkSync(tmp);
     } catch {
       // Best-effort temp cleanup
     }
-    throw err;
+    throw renameError;
   }
   if (process.platform !== 'win32') {
     try {
@@ -6181,7 +6262,8 @@ const ALLOWED_PROJECT_KEYS = new Set([
   'decisions',
   'workingState',
   'checkpoints',
-  'migrationMeta'
+  'migrationMeta',
+  'integrity'
 ]);
 
 function assertNoProhibitedKeys(obj, depth = 0, pathStr = 'root') {
@@ -6458,6 +6540,19 @@ export function validateProjectRecord(project) {
     throw new Error(`Unsupported schemaVersion: "${project.schemaVersion}".`);
   }
   validateProjectId(project.projectId);
+  if (project.integrity !== undefined) {
+    if (!project.integrity || typeof project.integrity !== 'object' || Array.isArray(project.integrity)) {
+      throw new Error('Invalid project integrity metadata.');
+    }
+    if (project.integrity.algorithm !== 'sha256-canonical-v1' || typeof project.integrity.digest !== 'string' || !/^[0-9a-f]{64}$/i.test(project.integrity.digest)) {
+      throw new Error('Invalid project integrity algorithm or digest format.');
+    }
+    const { integrity, ...withoutIntegrity } = project;
+    const expected = sha256Canonical(withoutIntegrity);
+    if (integrity.digest.toLowerCase() !== expected) {
+      throw new Error(`Project integrity mismatch (expected ${expected.slice(0, 12)}..., got ${integrity.digest.slice(0, 12)}...). File may be accidentally corrupted or modified.`);
+    }
+  }
   assertString(project.name, 'name', { required: true, maxLen: 200 });
   assertIsoDate(project.createdAt, 'createdAt', { required: true });
   assertIsoDate(project.updatedAt, 'updatedAt', { required: true });
@@ -7201,11 +7296,107 @@ function renderProtectedMarkdownResume(project, reconciliation) {
   ].filter(Boolean).join('\n');
 }
 
-export function formatCompactPrompt(project, reconciliation, { maxChars = 12000 } = {}) {
-  assertNoSecrets(reconciliation, 'compact-prompt-reconciliation');
+function truncateInline(value, maxLen = 240) {
+  const text = inlineUntrusted(value, '');
+  if (!text) return '';
+  return text.length > maxLen ? `${text.slice(0, maxLen - 3)}...` : text;
+}
+
+function retrievalInstruction(projectId) {
+  return `usb_context_get (MCP) or context-anything status ${projectId} --json (CLI)`;
+}
+
+function buildDecisionManifestEntry(decision, projectId) {
+  return {
+    id: String(decision.id || ''),
+    kind: 'decision',
+    title: truncateInline(decision.summary, 240),
+    relevance: 'non-critical decision omitted for character budget; priority: normal (critical/pinned decisions always included in context)',
+    retrieval: retrievalInstruction(projectId)
+  };
+}
+
+function buildDetailCandidates(project) {
+  const ts = project.taskState || {};
+  const pc = project.projectContext || {};
+  const defs = [
+    {
+      id: 'taskState.completedSteps',
+      kind: 'detail',
+      line: `COMPLETED: ${inlineUntrustedList(ts.completedSteps, ' -> ')}`,
+      title: `Completed steps: ${inlineUntrustedList(ts.completedSteps, ' -> ')}`
+    }
+  ];
+  if (Array.isArray(ts.relevantFiles) && ts.relevantFiles.length) {
+    defs.push({
+      id: 'taskState.relevantFiles',
+      kind: 'detail',
+      line: `FILES: ${inlineUntrustedList(ts.relevantFiles, ', ')}`,
+      title: `Relevant files: ${inlineUntrustedList(ts.relevantFiles, ', ')}`
+    });
+  }
+  if (Array.isArray(ts.dependencies) && ts.dependencies.length) {
+    defs.push({
+      id: 'taskState.dependencies',
+      kind: 'detail',
+      line: `DEPENDENCIES: ${inlineUntrustedList(ts.dependencies, ', ')}`,
+      title: `Dependencies: ${inlineUntrustedList(ts.dependencies, ', ')}`
+    });
+  }
+  if (Array.isArray(pc.knownLimitations) && pc.knownLimitations.length) {
+    defs.push({
+      id: 'projectContext.knownLimitations',
+      kind: 'detail',
+      line: `KNOWN LIMITATIONS: ${inlineUntrustedList(pc.knownLimitations, '; ')}`,
+      title: `Known limitations: ${inlineUntrustedList(pc.knownLimitations, '; ')}`
+    });
+  }
+  if (pc.projectInstructions) {
+    defs.push({
+      id: 'projectContext.projectInstructions',
+      kind: 'detail',
+      line: framePromptUntrusted('PROJECT INSTRUCTIONS', pc.projectInstructions),
+      title: `Project instructions: ${inlineUntrusted(pc.projectInstructions, '')}`
+    });
+  }
+  return defs.map((def, index) => ({
+    ...def,
+    key: `t:${index}`,
+    manifestEntry: {
+      id: def.id,
+      kind: def.kind,
+      title: truncateInline(def.title, 240),
+      relevance: 'historical detail omitted for character budget; priority: low (protected context and critical/pinned decisions always included in context)',
+      retrieval: retrievalInstruction(project.projectId)
+    }
+  }));
+}
+
+function buildContextManifestObject(project, { budget, omittedDecisionEntries, omittedDetailEntries }) {
+  const projectId = String(project.projectId || '');
+  return {
+    schemaVersion: 1,
+    manifestType: 'context-manifest',
+    projectId,
+    budgetChars: budget,
+    protectedIncluded: true,
+    protectedPolicy: 'critical, pinned, and protected context is always included in context; never retrieval-only',
+    retrieval: {
+      mcp: 'usb_context_get',
+      cli: `context-anything status ${projectId} --json`
+    },
+    skipped: [
+      ...omittedDecisionEntries.map((entry) => entry.manifestEntry),
+      ...omittedDetailEntries.map((entry) => entry.manifestEntry)
+    ]
+  };
+}
+
+function planCompactPrompt(project, reconciliation, { maxChars = 12000 } = {}) {
   const { pinnedOrCritical, recentOthers } = selectPrioritizedDecisions(project.decisions || []);
   const protectedCtx = collectProtectedContext(project, reconciliation);
   const testStatus = protectedCtx.testStatus;
+  const projectId = String(project.projectId || '');
 
   // Tier 1: Protected context. These lines are mandatory in every compact output and are never trimmed.
   const essentialLines = [
@@ -7238,93 +7429,126 @@ export function formatCompactPrompt(project, reconciliation, { maxChars = 12000 
   const protectedText = protectedLines.join('\n');
   const budget = Number.isFinite(maxChars) && maxChars > 0 ? maxChars : 12000;
 
-  if (protectedText.length > budget) {
-    throw budgetInsufficientError(protectedText.length, budget, [
+  const decisionCandidates = recentOthers.slice().reverse().map((decision, revIndex) => ({
+    key: `d:${revIndex}`,
+    naturalOrder: recentOthers.length - 1 - revIndex,
+    id: String(decision.id || ''),
+    line: formatCompactDecisionLine(decision),
+    manifestEntry: buildDecisionManifestEntry(decision, projectId)
+  }));
+  const detailCandidates = buildDetailCandidates(project);
+  const allKeys = [
+    ...decisionCandidates.map((candidate) => candidate.key),
+    ...detailCandidates.map((candidate) => candidate.key)
+  ];
+
+  const render = (includedKeys) => {
+    const out = [...protectedLines];
+    const includedDecisions = decisionCandidates.filter((candidate) => includedKeys.has(candidate.key));
+    if (includedDecisions.length && protectedDecisionLines.length === 0) {
+      out.push('DECISIONS:');
+    }
+    for (const candidate of includedDecisions) out.push(candidate.line);
+    for (const candidate of detailCandidates) {
+      if (includedKeys.has(candidate.key)) out.push(candidate.line);
+    }
+    const omittedDecisionEntries = decisionCandidates
+      .filter((candidate) => !includedKeys.has(candidate.key))
+      .sort((a, b) => a.naturalOrder - b.naturalOrder);
+    const omittedDetailEntries = detailCandidates.filter((candidate) => !includedKeys.has(candidate.key));
+    const manifest = buildContextManifestObject(project, { budget, omittedDecisionEntries, omittedDetailEntries });
+
+    if (omittedDecisionEntries.length || omittedDetailEntries.length) {
+      const parts = [];
+      if (omittedDecisionEntries.length) parts.push(`${omittedDecisionEntries.length} non-critical decision(s)`);
+      if (omittedDetailEntries.length) parts.push(`${omittedDetailEntries.length} historical detail(s)`);
+      let idNote = '';
+      if (omittedDecisionEntries.length) {
+        const previewIds = omittedDecisionEntries.slice(0, 5).map((entry) => entry.id);
+        const rest = omittedDecisionEntries.length - previewIds.length;
+        const idList = previewIds.length
+          ? `${previewIds.join(', ')}${rest > 0 ? `, +${rest} more` : ''}`
+          : 'IDs unavailable';
+        idNote = ` Omitted decision IDs: ${idList}. Full record: usb_context_get (MCP) or context-anything status ${projectId} --json (CLI).`;
+      }
+      out.push(`[BUDGET WARNING: Compacted ${parts.join(' and ')} to fit ${budget} chars (~${approxTokens(budget)} tokens). Protected context preserved.${idNote}]`);
+    }
+    out.push('CONTEXT MANIFEST (JSON):', JSON.stringify(manifest));
+    return {
+      text: out.join('\n'),
+      manifest,
+      omittedDecisionEntries,
+      omittedDetailEntries
+    };
+  };
+
+  let includedKeys = new Set();
+  let current = render(includedKeys);
+
+  // If even the baseline (all optional records skipped) is over budget, include candidates
+  // whose full record is shorter than their manifest entry until no further reduction helps.
+  while (current.text.length > budget) {
+    let bestKey = null;
+    let best = current;
+    for (const key of allKeys) {
+      if (includedKeys.has(key)) continue;
+      const trialKeys = new Set(includedKeys);
+      trialKeys.add(key);
+      const trial = render(trialKeys);
+      if (trial.text.length < best.text.length) {
+        best = trial;
+        bestKey = key;
+      }
+    }
+    if (!bestKey) break;
+    includedKeys.add(bestKey);
+    current = best;
+  }
+
+  // Fill remaining budget greedily in priority order (newest non-critical decisions first, then details).
+  if (current.text.length <= budget) {
+    for (const key of allKeys) {
+      if (includedKeys.has(key)) continue;
+      const trialKeys = new Set(includedKeys);
+      trialKeys.add(key);
+      const trial = render(trialKeys);
+      if (trial.text.length <= budget) {
+        includedKeys.add(key);
+        current = trial;
+      }
+    }
+  }
+
+  return {
+    budget,
+    protectedTextLength: protectedText.length,
+    fits: current.text.length <= budget,
+    ...current
+  };
+}
+
+export function buildContextManifest(project, reconciliation, { maxChars = 12000 } = {}) {
+  const plan = planCompactPrompt(project, reconciliation, { maxChars });
+  assertNoSecrets(plan.manifest, 'context-manifest');
+  return plan.manifest;
+}
+
+export function formatCompactPrompt(project, reconciliation, { maxChars = 12000 } = {}) {
+  assertNoSecrets(reconciliation, 'compact-prompt-reconciliation');
+  const plan = planCompactPrompt(project, reconciliation, { maxChars });
+  if (plan.protectedTextLength > plan.budget) {
+    throw budgetInsufficientError(plan.protectedTextLength, plan.budget, [
       'critical/pinned decisions', 'security/approval rules', 'required approvals',
-      'active objective', 'acceptance criteria', 'blockers', 'failed verifications', 'pinned records'
+      'active objective', 'acceptance criteria', 'blockers', 'failed verifications', 'pinned records', 'protected checkpoints'
     ]);
   }
-
-  const outLines = [...protectedLines];
-  let remaining = budget - protectedText.length;
-  const warningReserve = 520 + String(project.projectId || '').length;
-  let omittedDecisions = 0;
-  let omittedDecisionIds = [];
-  let omittedDetails = 0;
-
-  // Tier 2: non-critical decisions may be omitted, always with an explicit warning.
-  const optionalDecisionEntries = recentOthers.slice().reverse().map((d) => ({
-    id: String(d.id || ''),
-    line: formatCompactDecisionLine(d)
-  }));
-  let decisionHeaderAdded = protectedDecisionLines.length > 0;
-  let includedOptionalDecisions = 0;
-  for (const entry of optionalDecisionEntries) {
-    const dl = entry.line;
-    const headerCost = decisionHeaderAdded ? 0 : 'DECISIONS:'.length + 1;
-    const needed = dl.length + 1 + headerCost;
-    if (remaining - warningReserve - needed >= 0) {
-      if (!decisionHeaderAdded) {
-        outLines.push('DECISIONS:');
-        decisionHeaderAdded = true;
-        remaining -= 'DECISIONS:'.length + 1;
-      }
-      outLines.push(dl);
-      remaining -= dl.length + 1;
-      includedOptionalDecisions++;
-    } else {
-      break;
-    }
+  if (!plan.fits) {
+    throw budgetInsufficientError(plan.text.length, plan.budget, [
+      'critical/pinned decisions', 'security/approval rules', 'required approvals',
+      'active objective', 'acceptance criteria', 'blockers', 'failed verifications', 'pinned records', 'protected checkpoints', 'Context Manifest for skipped records (id, title, relevance, retrieval)'
+    ]);
   }
-  const includedOptionalIds = new Set(optionalDecisionEntries.slice(0, includedOptionalDecisions).map((e) => e.id));
-  omittedDecisionIds = recentOthers.map((d) => String(d.id || '')).filter((id) => id && !includedOptionalIds.has(id));
-  omittedDecisions = optionalDecisionEntries.length - includedOptionalDecisions;
-
-  // Tier 3: historical details are optional and trimmed with an explicit warning.
-  const detailLines = [
-    `COMPLETED: ${inlineUntrustedList(project.taskState?.completedSteps, ' -> ')}`,
-    project.taskState?.relevantFiles?.length ? `FILES: ${inlineUntrustedList(project.taskState.relevantFiles, ', ')}` : '',
-    project.taskState?.dependencies?.length ? `DEPENDENCIES: ${inlineUntrustedList(project.taskState.dependencies, ', ')}` : '',
-    project.projectContext?.knownLimitations?.length ? `KNOWN LIMITATIONS: ${inlineUntrustedList(project.projectContext.knownLimitations, '; ')}` : '',
-    framePromptUntrusted('PROJECT INSTRUCTIONS', project.projectContext?.projectInstructions)
-  ].filter(Boolean);
-  let includedDetails = 0;
-  for (const det of detailLines) {
-    if (remaining - warningReserve - det.length - 1 >= 0) {
-      outLines.push(det);
-      remaining -= det.length + 1;
-      includedDetails++;
-    } else {
-      omittedDetails = detailLines.length - includedDetails;
-      break;
-    }
-  }
-
-  if (omittedDecisions || omittedDetails) {
-    const parts = [];
-    if (omittedDecisions) parts.push(`${omittedDecisions} non-critical decision(s)`);
-    if (omittedDetails) parts.push(`${omittedDetails} historical detail(s)`);
-    let idNote = '';
-    if (omittedDecisions) {
-      const previewIds = omittedDecisionIds.slice(0, 5);
-      const rest = omittedDecisionIds.length - previewIds.length;
-      const idList = previewIds.length
-        ? `${previewIds.join(', ')}${rest > 0 ? `, +${rest} more` : ''}`
-        : 'IDs unavailable';
-      idNote = ` Omitted decision IDs: ${idList}. Full record: usb_context_get (MCP) or context-anything status ${project.projectId} --json (CLI).`;
-    }
-    const budgetWarning = `[BUDGET WARNING: Compacted ${parts.join(' and ')} to fit ${budget} chars (~${approxTokens(budget)} tokens). Protected context preserved.${idNote}]`;
-    if (budgetWarning.length + 1 <= remaining) {
-      outLines.push(budgetWarning);
-    } else {
-      throw budgetInsufficientError(protectedText.length + budgetWarning.length + 1, budget, [
-        'critical/pinned decisions', 'security/approval rules', 'required approvals',
-        'active objective', 'acceptance criteria', 'blockers', 'failed verifications', 'pinned records', 'protected checkpoints', 'omission warning with decision IDs and retrieval instruction'
-      ]);
-    }
-  }
-
-  const finalPrompt = outLines.join('\n');
+  const finalPrompt = plan.text;
   assertNoSecrets(finalPrompt, 'compact-prompt-export');
   return finalPrompt;
 }

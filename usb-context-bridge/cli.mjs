@@ -620,7 +620,10 @@ async function main() {
       let metrics = null;
       let metricsLabel = null;
       if (format === 'json') {
-        const obj = cmd === 'resume' ? { reconciliation: rec, package: pkg } : pkg;
+        const manifest = core.buildContextManifest(project, rec, {
+          maxChars: Number.isFinite(maxChars) ? maxChars : 12000
+        });
+        const obj = cmd === 'resume' ? { reconciliation: rec, package: pkg, manifest } : pkg;
         text = JSON.stringify(obj, null, 2);
         core.assertNoSecrets(text, 'json-export');
         if (cmd === 'resume') {
@@ -708,7 +711,24 @@ async function main() {
         processingTimeMs: elapsedMs(startedAt)
       });
       const outFile = flags.out || '.usb-context-resume.md';
-      writeUserOutput(outFile, md + '\n', Boolean(flags.force));
+      let handoffForce = Boolean(flags.force);
+      if (!handoffForce && !flags.out) {
+        const defaultTarget = core.assertOutputPathAllowed(outFile, { force: true });
+        if (fs.existsSync(defaultTarget)) {
+          try {
+            const existingPrefix = fs.readFileSync(defaultTarget, 'utf8').slice(0, 200);
+            if (
+              existingPrefix.startsWith('# Context Anything — Universal Resume Package') ||
+              existingPrefix.startsWith('# USB Context Bridge')
+            ) {
+              handoffForce = true;
+            }
+          } catch {
+            // Non-readable existing files still require --force.
+          }
+        }
+      }
+      writeUserOutput(outFile, md + '\n', handoffForce);
       if (asJson) {
         out(core.withContextMetrics({ target, outFile, preflight: rec.status }, metrics), true);
       } else {

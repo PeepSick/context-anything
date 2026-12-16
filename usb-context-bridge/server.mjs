@@ -435,7 +435,11 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
         const fmt = args.format || 'markdown';
         const startedAt = performance.now();
         if (fmt === 'json') {
-          const outObj = { reconciliation: rec, package: core.buildUniversalPackage(project) };
+          const outObj = {
+            reconciliation: rec,
+            package: core.buildUniversalPackage(project),
+            manifest: core.buildContextManifest(project, rec, { maxChars: args.maxChars })
+          };
           const text = JSON.stringify(outObj, null, 2);
           const metrics = core.measureProjectTransfer({
             project,
@@ -522,6 +526,7 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
           return core.withContextMetrics({ format: 'prompt', content }, metrics);
         }
         core.assertNoSecrets(pkg, 'mcp-export-json');
+        const manifest = core.buildContextManifest(project, rec, { maxChars: args.maxChars });
         const text = JSON.stringify(pkg, null, 2);
         const metrics = core.measureProjectTransfer({
           project,
@@ -529,7 +534,7 @@ export function createMcpExecutor({ scopedProjectId = null, readOnly = false } =
           label: 'json',
           processingTimeMs: elapsedMsServer(startedAt)
         });
-        return core.withContextMetrics({ format: 'json', package: pkg }, metrics);
+        return core.withContextMetrics({ format: 'json', package: pkg, manifest }, metrics);
       }
 
       default:
@@ -1081,7 +1086,10 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
               processingTimeMs: elapsedMsServer(startedAt)
             });
           }
-          return sendJson(res, 200, core.withContextMetrics({ format, includeCheckpoints, output }, metrics));
+          const manifest = core.buildContextManifest(project, rec, {
+            maxChars: Number.isFinite(maxChars) ? maxChars : 12000
+          });
+          return sendJson(res, 200, core.withContextMetrics({ format, includeCheckpoints, output, manifest }, metrics));
         }
         if (action === 'recover' && req.method === 'GET') {
           const cpId = url.searchParams.get('checkpointId') || null;
