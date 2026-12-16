@@ -495,9 +495,22 @@ test('fidelity: retention-trimmed records are archived hash-sealed, restorable b
     assert.equal(roRestore.result?.isError, true, 'read-only MCP must deny archive restore');
     assert.match(roRestore.result.content[0].text, /Permission denied|read[- ]only/i);
   } finally {
-    try { mcp?.child.kill(); } catch { /* ignore */ }
-    try { roMcp?.child.kill(); } catch { /* ignore */ }
     process.env.USB_CONTEXT_DIR = oldDir;
-    fs.rmSync(h.base, { recursive: true, force: true });
+    // Stop the MCP child processes and wait for them to exit before removing the temp dir:
+    // a child that is still shutting down (e.g. writing its shutdown checkpoint) can make rmSync
+    // fail with ENOTEMPTY on POSIX platforms.
+    const stopChild = async (p) => {
+      const child = p?.child;
+      if (!child || child.exitCode !== null) return;
+      const exited = new Promise((resolve) => child.once('exit', resolve));
+      try { child.kill(); } catch { /* ignore */ }
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 1000))]);
+      if (child.exitCode === null) { try { child.kill('SIGKILL'); } catch { /* ignore */ } await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 500))]); }
+    };
+    await stopChild(mcp);
+    await stopChild(roMcp);
+    for (let attempt = 0; attempt < 20; attempt++) {
+      try { fs.rmSync(h.base, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }); break; } catch { await new Promise((resolve) => setTimeout(resolve, 100)); }
+    }
   }
 });
