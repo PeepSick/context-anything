@@ -311,7 +311,7 @@ if (isDirect) {
   "lib/lock.mjs": "141891e3d48ac7192c6ef945a97a1deac68c967192151a5ef8ff8d340e9003a9",
   "lib/schema.mjs": "e2d2b8cb2bc34c9e9f4dadc28bfce09f47ad081e18a8c399e8f520339648653c",
   "lib/git.mjs": "27c9e149eca8cbcef0fa8a74df2bfd85999c3ba1926b86f4c5538edf8ec28cbe",
-  "lib/compaction.mjs": "fddf71c88f64653c897c73c38f4c071baa0ca9e11cfa4950f9bf15902e516204",
+  "lib/compaction.mjs": "291a857c7b2ad04f9f53c16ae571b3b0841de786a9335aa22bb765708b6296e1",
   "lib/context-metrics.mjs": "b39775fd480ff936a54bddf19df1c6daf7184302261982743418124fd5490ca5",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
@@ -7066,6 +7066,15 @@ export function collectProtectedContext(project, reconciliation) {
   };
 }
 
+function formatProtectedCheckpointsMarkdown(checkpoints = []) {
+  if (!checkpoints.length) return 'none';
+  return checkpoints.map((cp) => {
+    const id = inlineUntrusted(cp.checkpointId);
+    const label = cp.label ? ` (${inlineUntrusted(cp.label)})` : '';
+    return `${id}${label}`;
+  }).join('; ');
+}
+
 export function formatMarkdownResume(project, reconciliation, { maxChars = null } = {}) {
   const cp = project.checkpoints?.[project.checkpoints.length - 1];
   const { pinnedOrCritical, recentOthers, supersededCount } = selectPrioritizedDecisions(project.decisions || []);
@@ -7084,6 +7093,7 @@ export function formatMarkdownResume(project, reconciliation, { maxChars = null 
 
   const testStatus = computeEffectiveTestStatus(project, reconciliation);
   const preflightNotes = inlineUntrustedList(reconciliation.notes, '; ', '');
+  const protectedCheckpointsMd = formatProtectedCheckpointsMarkdown(collectProtectedContext(project, reconciliation).protectedCheckpoints);
 
   const sections = [
     `# Context Anything — Universal Resume Package`,
@@ -7093,6 +7103,7 @@ export function formatMarkdownResume(project, reconciliation, { maxChars = null 
     `- **Preflight Status:** \`${inlineUntrusted(reconciliation.status)}\`${preflightNotes ? ` — ${preflightNotes}` : ''}`,
     `- **Last Source Agent:** ${inlineUntrusted(cp?.sourceAgent || project.taskState?.assignedAgent || 'unknown')} *(reported label, not cryptographic identity)*`,
     `- **Latest Checkpoint:** ${cp ? `${inlineUntrusted(cp.checkpointId)} (${inlineUntrusted(cp.createdAt)}${cp.label ? `, label: ${inlineUntrusted(cp.label)}` : ''}, kind: ${inlineUntrusted(cp.kind || 'manual')})` : 'none'}`,
+    `- **Protected Checkpoints:** ${protectedCheckpointsMd}`,
     ``,
     `## 1. Security & User Constraints (${inlineUntrusted(project.userContext?.provenance || 'PRODUCT_DEFAULT')})`,
     `- **Preferred Language:** ${inlineUntrusted(project.userContext?.preferredLanguage || 'en')}`,
@@ -7142,7 +7153,7 @@ export function formatMarkdownResume(project, reconciliation, { maxChars = null 
     if (protectedText.length > maxChars) {
       throw budgetInsufficientError(protectedText.length, maxChars, [
         'critical/pinned decisions', 'security/approval rules', 'required approvals',
-        'active objective', 'acceptance criteria', 'blockers', 'failed verifications', 'pinned records'
+        'active objective', 'acceptance criteria', 'blockers', 'failed verifications', 'pinned records', 'protected checkpoints'
       ]);
     }
     const warning = `\n\n> [BUDGET WARNING: Output compacted to protected context to fit ${maxChars} chars (~${approxTokens(maxChars)} approx tokens). Use full markdown export for complete history.]\n`;
@@ -7167,6 +7178,7 @@ function renderProtectedMarkdownResume(project, reconciliation) {
     `- **Project:** ${inlineUntrusted(project.name, project.projectId)} (\`${project.projectId}\`)`,
     `- **Preflight Status:** \`${inlineUntrusted(reconciliation.status)}\`${preflightNotes ? ` — ${preflightNotes}` : ''}`,
     `- **Latest Checkpoint:** ${cp ? `${inlineUntrusted(cp.checkpointId)} (${inlineUntrusted(cp.createdAt)}${cp.label ? `, label: ${inlineUntrusted(cp.label)}` : ''}, kind: ${inlineUntrusted(cp.kind || 'manual')})` : 'none'}`,
+    `- **Protected Checkpoints:** ${formatProtectedCheckpointsMarkdown(protectedCtx.protectedCheckpoints)}`,
     ``,
     `## 1. Security & User Constraints (${inlineUntrusted(project.userContext?.provenance || 'PRODUCT_DEFAULT')})`,
     `- **Preferred Language:** ${inlineUntrusted(project.userContext?.preferredLanguage || 'en')}`,
@@ -7235,15 +7247,20 @@ export function formatCompactPrompt(project, reconciliation, { maxChars = 12000 
 
   const outLines = [...protectedLines];
   let remaining = budget - protectedText.length;
-  const warningReserve = 180;
+  const warningReserve = 520 + String(project.projectId || '').length;
   let omittedDecisions = 0;
+  let omittedDecisionIds = [];
   let omittedDetails = 0;
 
   // Tier 2: non-critical decisions may be omitted, always with an explicit warning.
-  const optionalDecisionLines = recentOthers.slice().reverse().map(formatCompactDecisionLine);
+  const optionalDecisionEntries = recentOthers.slice().reverse().map((d) => ({
+    id: String(d.id || ''),
+    line: formatCompactDecisionLine(d)
+  }));
   let decisionHeaderAdded = protectedDecisionLines.length > 0;
   let includedOptionalDecisions = 0;
-  for (const dl of optionalDecisionLines) {
+  for (const entry of optionalDecisionEntries) {
+    const dl = entry.line;
     const headerCost = decisionHeaderAdded ? 0 : 'DECISIONS:'.length + 1;
     const needed = dl.length + 1 + headerCost;
     if (remaining - warningReserve - needed >= 0) {
@@ -7256,10 +7273,12 @@ export function formatCompactPrompt(project, reconciliation, { maxChars = 12000 
       remaining -= dl.length + 1;
       includedOptionalDecisions++;
     } else {
-      omittedDecisions = optionalDecisionLines.length - includedOptionalDecisions;
       break;
     }
   }
+  const includedOptionalIds = new Set(optionalDecisionEntries.slice(0, includedOptionalDecisions).map((e) => e.id));
+  omittedDecisionIds = recentOthers.map((d) => String(d.id || '')).filter((id) => id && !includedOptionalIds.has(id));
+  omittedDecisions = optionalDecisionEntries.length - includedOptionalDecisions;
 
   // Tier 3: historical details are optional and trimmed with an explicit warning.
   const detailLines = [
@@ -7285,12 +7304,23 @@ export function formatCompactPrompt(project, reconciliation, { maxChars = 12000 
     const parts = [];
     if (omittedDecisions) parts.push(`${omittedDecisions} non-critical decision(s)`);
     if (omittedDetails) parts.push(`${omittedDetails} historical detail(s)`);
-    const budgetWarning = `[BUDGET WARNING: Compacted ${parts.join(' and ')} to fit ${budget} chars (~${approxTokens(budget)} approx tokens). Protected context preserved.]`;
+    let idNote = '';
+    if (omittedDecisions) {
+      const previewIds = omittedDecisionIds.slice(0, 5);
+      const rest = omittedDecisionIds.length - previewIds.length;
+      const idList = previewIds.length
+        ? `${previewIds.join(', ')}${rest > 0 ? `, +${rest} more` : ''}`
+        : 'IDs unavailable';
+      idNote = ` Omitted decision IDs: ${idList}. Full record: usb_context_get (MCP) or context-anything status ${project.projectId} --json (CLI).`;
+    }
+    const budgetWarning = `[BUDGET WARNING: Compacted ${parts.join(' and ')} to fit ${budget} chars (~${approxTokens(budget)} tokens). Protected context preserved.${idNote}]`;
     if (budgetWarning.length + 1 <= remaining) {
       outLines.push(budgetWarning);
     } else {
-      const shortWarning = `[BUDGET WARNING: Compacted to fit ${budget} chars; protected context preserved.]`;
-      if (shortWarning.length + 1 <= remaining) outLines.push(shortWarning);
+      throw budgetInsufficientError(protectedText.length + budgetWarning.length + 1, budget, [
+        'critical/pinned decisions', 'security/approval rules', 'required approvals',
+        'active objective', 'acceptance criteria', 'blockers', 'failed verifications', 'pinned records', 'protected checkpoints', 'omission warning with decision IDs and retrieval instruction'
+      ]);
     }
   }
 

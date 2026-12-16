@@ -135,3 +135,88 @@ test('compact: protected context is carried and never silently dropped when the 
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+
+test('compact/markdown: omitted decision IDs, retrieval instruction, and protected checkpoints', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'usb-fidelity-'));
+  process.env.USB_CONTEXT_DIR = dataDir;
+  const core = await import(`../core.mjs?t=${Date.now()}-fidelity`);
+  try {
+    core.createProject({ projectId: 'fidelity-proj', name: 'Fidelity Proj' });
+    core.updateTaskState('fidelity-proj', {
+      objective: 'Keep context fidelity during handoff',
+      nextAction: 'Review omitted decisions',
+      acceptanceCriteria: ['Protected checkpoint is listed'],
+      requiredApprovals: ['Release approval'],
+      blockers: ['None yet']
+    });
+    core.recordDecision('fidelity-proj', {
+      summary: 'CRITICAL_KEEP',
+      selectedApproach: 'Keep critical rules',
+      rationale: 'Must always survive compaction',
+      critical: true,
+      autoCheckpoint: false
+    });
+    for (let i = 0; i < 12; i += 1) {
+      core.recordDecision('fidelity-proj', {
+        summary: `Routine rule ${i} ${'x'.repeat(160)}`,
+        selectedApproach: `Option ${i} ${'y'.repeat(80)}`,
+        rationale: `Reason ${i} ${'z'.repeat(80)}`,
+        autoCheckpoint: false
+      });
+    }
+    const protectedCp = core.createCheckpoint('fidelity-proj', {
+      sourceAgent: 'test',
+      summary: 'Protected checkpoint summary',
+      label: 'PROTECTED-CP-LABEL-X',
+      isProtected: true
+    });
+    const project = core.loadProject('fidelity-proj');
+    const rec = core.reconcileProject('fidelity-proj');
+    const budget = 2600;
+    const compact = core.formatCompactPrompt(project, rec, { maxChars: budget });
+    assert.ok(compact.length <= budget, `compact (${compact.length}) must stay within ${budget}`);
+    assert.ok(compact.includes('CRITICAL_KEEP'));
+    const compactBody = compact.split('[BUDGET WARNING')[0];
+    const omitted = project.decisions
+      .filter((d) => !d.pinned && !d.critical && !compactBody.includes(`[${d.id}]`))
+      .map((d) => d.id);
+    assert.ok(omitted.length > 5, `expected >5 omitted decisions for ID preview, got ${omitted.length}`);
+    const warning = compact.split('\n').find((line) => line.startsWith('[BUDGET WARNING'));
+    assert.ok(warning, 'compact output must contain the budget warning inside the prompt');
+    assert.match(warning, new RegExp(`Compacted ${omitted.length} non-critical decision\\(s\\)`));
+    for (const id of omitted.slice(0, 5)) assert.ok(warning.includes(id), `warning must list omitted ID ${id}`);
+    assert.ok(warning.includes(`+${omitted.length - 5} more`), 'warning must summarize remaining omitted IDs');
+    assert.ok(warning.includes('usb_context_get'));
+    assert.ok(warning.includes('context-anything status fidelity-proj --json'));
+
+    const fullMd = core.formatMarkdownResume(project, rec);
+    assert.ok(fullMd.includes('Protected Checkpoints'));
+    assert.ok(fullMd.includes(protectedCp.checkpointId));
+    assert.ok(fullMd.includes('PROTECTED-CP-LABEL-X'));
+    const tightMd = core.formatMarkdownResume(project, rec, { maxChars: 3000 });
+    assert.ok(tightMd.length <= 3000, `tight markdown (${tightMd.length}) must stay within budget`);
+    assert.ok(tightMd.includes('Protected Checkpoints'));
+    assert.ok(tightMd.includes(protectedCp.checkpointId));
+    assert.ok(tightMd.includes('PROTECTED-CP-LABEL-X'));
+
+    const env = { ...process.env, USB_CONTEXT_DIR: dataDir };
+    const promptCli = spawnSync(
+      process.execPath,
+      [path.join(ROOT, 'cli.mjs'), 'resume', 'fidelity-proj', '--format', 'prompt', '--max-chars', String(budget)],
+      { env, encoding: 'utf8' }
+    );
+    assert.equal(promptCli.status, 0, promptCli.stderr);
+    assert.ok(promptCli.stdout.includes('usb_context_get'));
+    assert.ok(promptCli.stdout.includes('context-anything status fidelity-proj --json'));
+    const mdCli = spawnSync(
+      process.execPath,
+      [path.join(ROOT, 'cli.mjs'), 'resume', 'fidelity-proj', '--format', 'markdown', '--max-chars', '20000'],
+      { env, encoding: 'utf8' }
+    );
+    assert.equal(mdCli.status, 0, mdCli.stderr);
+    assert.ok(mdCli.stdout.includes('PROTECTED-CP-LABEL-X'));
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
