@@ -70,7 +70,7 @@ function formatCompactDecisionLine(d) {
   return `* ${tag}[${inlineUntrusted(d.id)}] ${inlineUntrusted(d.summary)}: ${inlineUntrusted(d.selectedApproach)} (Rejected: ${inlineUntrusted(d.rejectedAlternatives)} | Why: ${inlineUntrusted(d.rationale)})`;
 }
 
-function budgetInsufficientError(requiredChars, budget, items = []) {
+export function budgetInsufficientError(requiredChars, budget, items = []) {
   const itemList = items.length ? items.join(', ') : 'protected context';
   const err = new Error(
     `BUDGET_INSUFFICIENT: Protected context requires ${requiredChars} chars (~${approxTokens(requiredChars)} approx tokens), but maxChars=${budget} (~${approxTokens(budget)} approx tokens). Refusing to drop ${itemList}; increase --max-chars or reduce protected context.`
@@ -875,6 +875,9 @@ export function formatAdaptiveResume(project, reconciliation, {
   if (format === 'markdown') {
     if (selected === 'full') {
       const full = formatFullMarkdown(project, reconciliation, explicitBudget ? maxChars : null);
+      if (explicitBudget && full.text.length > maxChars) {
+        throw budgetInsufficientError(full.text.length, maxChars, ['FULL canonical project record']);
+      }
       return { format: 'markdown', text: full.text, manifest: full.manifest, strategy: meta };
     }
     if (selected === 'retrieval') {

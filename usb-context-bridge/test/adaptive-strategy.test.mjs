@@ -188,3 +188,72 @@ test('adaptive: targeted record retrieval avoids full-project payload and multi-
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('F1: explicit --max-chars is never silently exceeded by FULL markdown/json resume or export (exit 5, no output, --out untouched)', async () => {
+  const { core, dataDir } = await withCore('ctxa-f1-');
+  try {
+    core.createProject({ projectId: 'f1-proj', name: 'f1-proj' });
+    core.updateTaskState('f1-proj', {
+      objective: 'PROTECTED-OBJECTIVE-f1',
+      acceptanceCriteria: ['PROTECTED-ACCEPTANCE-f1'],
+      requiredApprovals: [], blockers: []
+    }, { autoCheckpoint: false });
+    core.recordDecision('f1-proj', { summary: 'PROTECTED-CRITICAL-f1', selectedApproach: 'safe', rationale: 'never dropped', critical: true, pinned: true, autoCheckpoint: false });
+    for (let i = 0; i < 40; i++) {
+      core.recordDecision('f1-proj', { summary: `F1 filler ${i}`, selectedApproach: `approach ${i} `.repeat(60), rationale: `reason ${i} `.repeat(120), autoCheckpoint: false });
+    }
+    const base = ['resume', 'f1-proj', '--strategy', 'full'];
+
+    // a) markdown
+    const md = runCli([...base, '--format', 'markdown', '--max-chars', '20000'], dataDir);
+    assert.equal(md.status, 5, md.stderr);
+    assert.match(md.stderr, /BUDGET_INSUFFICIENT/);
+    assert.equal(md.stdout, '');
+
+    // b) json
+    const js = runCli([...base, '--format', 'json', '--max-chars', '20000'], dataDir);
+    assert.equal(js.status, 5, js.stderr);
+    assert.match(js.stderr, /BUDGET_INSUFFICIENT/);
+    assert.equal(js.stdout, '');
+
+    // c) --out is neither created nor modified
+    const outNew = path.join(dataDir, 'new-out.md');
+    const r1 = runCli([...base, '--format', 'markdown', '--max-chars', '20000', '--out', outNew], dataDir);
+    assert.equal(r1.status, 5, r1.stderr);
+    assert.equal(fs.existsSync(outNew), false);
+    const outOld = path.join(dataDir, 'old-out.md');
+    fs.writeFileSync(outOld, 'PREEXISTING-CONTENT\n');
+    for (const fmt of ['markdown', 'json']) {
+      const r2 = runCli([...base, '--format', fmt, '--max-chars', '20000', '--out', outOld, '--force'], dataDir);
+      assert.equal(r2.status, 5, r2.stderr);
+      assert.equal(fs.readFileSync(outOld, 'utf8'), 'PREEXISTING-CONTENT\n');
+    }
+
+    // d) ample budget or no budget: full output is complete (no regression)
+    for (const fmt of ['markdown', 'json']) {
+      for (const budget of [[], ['--max-chars', '2000000']]) {
+        const ok = runCli([...base, '--format', fmt, ...budget], dataDir);
+        assert.equal(ok.status, 0, ok.stderr);
+        assert.ok(ok.stdout.length > 20000);
+        assert.ok(ok.stdout.includes('PROTECTED-CRITICAL-f1'));
+        assert.ok(ok.stdout.includes('PROTECTED-OBJECTIVE-f1'));
+      }
+    }
+
+    // e) export shares the same guard
+    const ex = runCli(['export', 'f1-proj', '--format', 'json', '--strategy', 'full', '--max-chars', '20000'], dataDir);
+    assert.equal(ex.status, 5, ex.stderr);
+    assert.match(ex.stderr, /BUDGET_INSUFFICIENT/);
+    assert.equal(ex.stdout, '');
+    const exMd = runCli(['export', 'f1-proj', '--format', 'markdown', '--strategy', 'full', '--max-chars', '20000'], dataDir);
+    assert.equal(exMd.status, 5, exMd.stderr);
+    assert.equal(exMd.stdout, '');
+
+    // prompt path unchanged
+    const pr = runCli([...base, '--format', 'prompt', '--max-chars', '20000'], dataDir);
+    assert.equal(pr.status, 5, pr.stderr);
+  } finally {
+    delete process.env.USB_CONTEXT_DIR;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});

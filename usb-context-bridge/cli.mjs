@@ -693,6 +693,11 @@ async function main() {
         metricsLabel = format === 'prompt' ? 'compact' : 'handoff';
       }
 
+      // F1: an explicit --max-chars budget is never silently exceeded by FULL json/markdown.
+      if (strategy && strategy.selected === 'full' && Number.isFinite(opts.maxChars) && opts.maxChars > 0 && text.length > opts.maxChars) {
+        throw core.budgetInsufficientError(text.length, opts.maxChars, ['FULL canonical project record']);
+      }
+
       if (flags.out) {
         writeUserOutput(String(flags.out), text + '\n', Boolean(flags.force));
         console.log(`Written to: ${flags.out}`);

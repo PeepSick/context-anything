@@ -52,6 +52,7 @@ import {
   searchProjectContext,
   approxTokens,
   formatAdaptiveResume,
+  budgetInsufficientError,
   selectAdaptiveStrategy,
   extractProjectRecord,
   ADAPTIVE_MODEL
@@ -98,6 +99,7 @@ export {
   searchProjectContext,
   approxTokens,
   formatAdaptiveResume,
+  budgetInsufficientError,
   selectAdaptiveStrategy,
   extractProjectRecord,
   ADAPTIVE_MODEL,

@@ -303,15 +303,15 @@ if (isDirect) {
 ===FILE: __MANIFEST__.json===
 {
   "package.json": "0986bb037c8be74ae09c60302086b0e4555001aee077f9be9a31c7f4d7fe6ccd",
-  "core.mjs": "370ead86fa83c77292f95b39c3a3d3cfcabbf52494d32f567818acf70259a0dd",
-  "cli.mjs": "c005a9f63d112adc1b19147d5e75910889e260273bca23d91625f967db1f5876",
+  "core.mjs": "19b4f7a2344e4a5e4054f61e8149d17115641dc47b330e310d1a19fccc1588a7",
+  "cli.mjs": "4c512d33773c10e2d1be0b3bacb9e639360096d90e14d219e38a665efe947610",
   "server.mjs": "a32d327d109d52053a2d95205024ae01dc08a965d00387c4af5494e9f4a1c942",
   "index.html": "8ef809ad4b412ef90901135dd22083e6b981362112f09b1fc67dc7c2306c0c5f",
   "lib/security.mjs": "14369deb4c2bfec3b15ff6c0d07506d9a3907745ac3cc21f4088bc3625b8529b",
   "lib/lock.mjs": "a84e678ef6d58e7b2967f2e71ad50d3a657c7cc24c86a94c4f9e037d74f559bf",
   "lib/schema.mjs": "487e7810b7742ee52518ba2b1c9ee56da245d8033f30856a840d724e19dd4ddd",
   "lib/git.mjs": "27c9e149eca8cbcef0fa8a74df2bfd85999c3ba1926b86f4c5538edf8ec28cbe",
-  "lib/compaction.mjs": "afc3ef608593967b91cc81b512a72c497183c6ab151726072f519f4a6034e41f",
+  "lib/compaction.mjs": "71495350fbdef1924b17417ede0542c4102c04454bc761c675e47b5ac4e338fb",
   "lib/context-metrics.mjs": "b39775fd480ff936a54bddf19df1c6daf7184302261982743418124fd5490ca5",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
@@ -444,6 +444,7 @@ import {
   searchProjectContext,
   approxTokens,
   formatAdaptiveResume,
+  budgetInsufficientError,
   selectAdaptiveStrategy,
   extractProjectRecord,
   ADAPTIVE_MODEL
@@ -490,6 +491,7 @@ export {
   searchProjectContext,
   approxTokens,
   formatAdaptiveResume,
+  budgetInsufficientError,
   selectAdaptiveStrategy,
   extractProjectRecord,
   ADAPTIVE_MODEL,
@@ -3325,6 +3327,11 @@ async function main() {
           processingTimeMs: elapsedMs(startedAt)
         }), strategy);
         metricsLabel = format === 'prompt' ? 'compact' : 'handoff';
+      }
+
+      // F1: an explicit --max-chars budget is never silently exceeded by FULL json/markdown.
+      if (strategy && strategy.selected === 'full' && Number.isFinite(opts.maxChars) && opts.maxChars > 0 && text.length > opts.maxChars) {
+        throw core.budgetInsufficientError(text.length, opts.maxChars, ['FULL canonical project record']);
       }
 
       if (flags.out) {
@@ -8553,7 +8560,7 @@ function formatCompactDecisionLine(d) {
   return `* ${tag}[${inlineUntrusted(d.id)}] ${inlineUntrusted(d.summary)}: ${inlineUntrusted(d.selectedApproach)} (Rejected: ${inlineUntrusted(d.rejectedAlternatives)} | Why: ${inlineUntrusted(d.rationale)})`;
 }
 
-function budgetInsufficientError(requiredChars, budget, items = []) {
+export function budgetInsufficientError(requiredChars, budget, items = []) {
   const itemList = items.length ? items.join(', ') : 'protected context';
   const err = new Error(
     `BUDGET_INSUFFICIENT: Protected context requires ${requiredChars} chars (~${approxTokens(requiredChars)} approx tokens), but maxChars=${budget} (~${approxTokens(budget)} approx tokens). Refusing to drop ${itemList}; increase --max-chars or reduce protected context.`
@@ -9358,6 +9365,9 @@ export function formatAdaptiveResume(project, reconciliation, {
   if (format === 'markdown') {
     if (selected === 'full') {
       const full = formatFullMarkdown(project, reconciliation, explicitBudget ? maxChars : null);
+      if (explicitBudget && full.text.length > maxChars) {
+        throw budgetInsufficientError(full.text.length, maxChars, ['FULL canonical project record']);
+      }
       return { format: 'markdown', text: full.text, manifest: full.manifest, strategy: meta };
     }
     if (selected === 'retrieval') {
