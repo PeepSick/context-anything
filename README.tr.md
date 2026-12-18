@@ -41,17 +41,17 @@ Claude Code kotasını tüketir. Codex'i açarsın. Ya da Gemini, Cursor veya ye
 ## 30 saniyede görün
 
 ```bash
-# Standalone ürün klasöründen (usb-context-bridge/):
-node cli.mjs init --id my-app --name "My App" --repo /path/to/my-app
+# Bir kez kurun (Node.js 20+):
+npm install -g @peepsick/context-anything
 
-# Ajan değiştirmeden önce ilerlemeyi kaydet:
-node cli.mjs checkpoint my-app \
-  --agent claude-code \
-  --done "Login endpoint implemented" \
-  --next "Add refresh-token tests"
+# Proje klasörünüzde:
+context-anything init --id my-app --name "My App" --repo .
 
-# Yeni bir ajanı veya web sohbetini kompakt bir devir teslimiyle aç:
-node cli.mjs resume my-app --format prompt --max-chars 12000
+# Ajan değiştirmeden önce ilerlemeyi kaydedin:
+context-anything checkpoint my-app --agent claude-code --done "Login endpoint implemented" --next "Add refresh-token tests"
+
+# Yeni bir ajanı veya web sohbetini kompakt bir devir teslimiyle açın:
+context-anything resume my-app --format prompt --max-chars 12000
 ```
 
 **Sonuç:** kaydedilen hedefi, çalışma durumunu, kararları ve sonraki adımları içeren bir devam istemi. Temel kayıtlar yerelde ve kurtarılabilir kalır. `--max-chars` bir karakter sınırıdır, **ölçülmüş token bütçesi değildir**.
