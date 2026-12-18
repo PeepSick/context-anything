@@ -180,8 +180,17 @@ export function inspectGitRepo(repoPath, {
       }
     }
 
+    // Local tracking ref only (no network): tells how far behind HEAD was at the last fetch.
+    let remoteBehind = null;
+    try {
+      remoteBehind = Number(runGit(repoPath, ['rev-list', '--count', 'HEAD..@{upstream}'], timeoutMs).trim());
+    } catch {
+      remoteBehind = null;
+    }
+
     return {
       available: true,
+      remoteBehind,
       repoPath,
       repoRoot,
       gitCommonDir,
@@ -325,6 +334,15 @@ export function reconcileProjectState(project, { timeoutMs = DEFAULT_GIT_TIMEOUT
   } else {
     status = 'READY';
   }
+
+  // Warnings do not change the status. Without a network call "not behind" cannot be claimed.
+  notes.push(
+    liveGit.remoteBehind > 0
+      ? `REMOTE_BEHIND: ${liveGit.remoteBehind} commits (last fetch)`
+      : 'REMOTE_STATUS: UNKNOWN'
+  );
+  if (liveGit.dirtyCount > 0) notes.push(`DIRTY_WORKTREE: ${liveGit.dirtyCount} files`);
+  notes.push('TEST_STATUS: REVERIFICATION_REQUIRED');
 
   // Check evidence freshness against live Git
   if (project.workingState?.lastTestResult && project.workingState.lastTestFingerprint) {

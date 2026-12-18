@@ -115,3 +115,32 @@ test('git: clean, dirty, same-commit worktree change, branch/commit change, deta
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('git: preflight warns about remote lag, dirty worktree and unverified tests', async () => {
+  const { reconcileProjectState } = await import('../lib/git.mjs');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'usb-behind-'));
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.email=t@example.test', '-c', 'user.name=T', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'pipe' });
+  try {
+    const origin = path.join(tmp, 'origin');
+    const clone = path.join(tmp, 'clone');
+    fs.mkdirSync(origin);
+    git(origin, 'init', '-q');
+    git(origin, 'commit', '-q', '--allow-empty', '-m', 'one');
+    git(tmp, 'clone', '-q', origin, clone);
+    const project = { projectId: 'p', projectContext: { repoPath: clone }, checkpoints: [{ checkpointId: 'c1', workingState: {} }] };
+
+    let rec = reconcileProjectState(project);
+    assert.ok(rec.notes.includes('REMOTE_STATUS: UNKNOWN'), rec.notes.join('; '));
+    assert.ok(rec.notes.includes('TEST_STATUS: REVERIFICATION_REQUIRED'));
+    assert.ok(!rec.notes.some((n) => n.startsWith('DIRTY_WORKTREE')));
+
+    git(origin, 'commit', '-q', '--allow-empty', '-m', 'two');
+    git(clone, 'fetch', '-q');
+    fs.writeFileSync(path.join(clone, 'new.txt'), 'x');
+    rec = reconcileProjectState(project);
+    assert.ok(rec.notes.includes('REMOTE_BEHIND: 1 commits (last fetch)'), rec.notes.join('; '));
+    assert.ok(rec.notes.includes('DIRTY_WORKTREE: 1 files'));
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

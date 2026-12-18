@@ -318,7 +318,7 @@ if (isDirect) {
   "lib/security.mjs": "14369deb4c2bfec3b15ff6c0d07506d9a3907745ac3cc21f4088bc3625b8529b",
   "lib/lock.mjs": "a84e678ef6d58e7b2967f2e71ad50d3a657c7cc24c86a94c4f9e037d74f559bf",
   "lib/schema.mjs": "487e7810b7742ee52518ba2b1c9ee56da245d8033f30856a840d724e19dd4ddd",
-  "lib/git.mjs": "eef44264ea02fa200b078cbe9d962f9a4d92b74a51185d18236842c1bb654f36",
+  "lib/git.mjs": "7ae4490a3d3f758ce9941aa2b836d86f80203bad8bbb7125c566f2505aaeb4c3",
   "lib/compaction.mjs": "cc97637973d30aaff60f35155470e6fb70f0e0c2c2c38a3c23747329ffa0d364",
   "lib/context-metrics.mjs": "b39775fd480ff936a54bddf19df1c6daf7184302261982743418124fd5490ca5",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
@@ -327,7 +327,7 @@ if (isDirect) {
   "README.tr.md": "f9dd9b2118e31c7ad5fa42de8a6ed1ceaaefd5ac4d4ee4f5d560034ad418bd74",
   "USAGE.md": "fbcdac6793f0aca96ccb6cce979ed9ef77e58446ae832c8159d4b8461b58b9a0",
   "SECURITY.md": "af3d0688959e686570fbeb9a143439f3090e16fb5c61d1ae47aa76aa7b11634d",
-  "CHANGELOG.md": "313845698fc9936d9584e4905c74f6990a1b34566560600dad43e02b96482589",
+  "CHANGELOG.md": "2599a20a7dd23ba8f05170663a930ee0ca129af8e39a5586fd0a7ee8a3b9f3b1",
   "PLATFORMS.md": "2877006fab0c007fa86a4983873d6ae8cd1100f5e4786a2d20e63ef650eaa11b",
   "THREAT_MODEL.md": "ac161e79093344949f4adc71be329e31e1c93affb0fbb74e3a08da1456d90f61",
   "RECOVERY.md": "1a3979bd087ef61d93c606a7f6ed653833c48672dc53a14be522a97c49c298d5",
@@ -8352,8 +8352,17 @@ export function inspectGitRepo(repoPath, {
       }
     }
 
+    // Local tracking ref only (no network): tells how far behind HEAD was at the last fetch.
+    let remoteBehind = null;
+    try {
+      remoteBehind = Number(runGit(repoPath, ['rev-list', '--count', 'HEAD..@{upstream}'], timeoutMs).trim());
+    } catch {
+      remoteBehind = null;
+    }
+
     return {
       available: true,
+      remoteBehind,
       repoPath,
       repoRoot,
       gitCommonDir,
@@ -8497,6 +8506,15 @@ export function reconcileProjectState(project, { timeoutMs = DEFAULT_GIT_TIMEOUT
   } else {
     status = 'READY';
   }
+
+  // Warnings do not change the status. Without a network call "not behind" cannot be claimed.
+  notes.push(
+    liveGit.remoteBehind > 0
+      ? `REMOTE_BEHIND: ${liveGit.remoteBehind} commits (last fetch)`
+      : 'REMOTE_STATUS: UNKNOWN'
+  );
+  if (liveGit.dirtyCount > 0) notes.push(`DIRTY_WORKTREE: ${liveGit.dirtyCount} files`);
+  notes.push('TEST_STATUS: REVERIFICATION_REQUIRED');
 
   // Check evidence freshness against live Git
   if (project.workingState?.lastTestResult && project.workingState.lastTestFingerprint) {
@@ -10494,6 +10512,7 @@ Please report security issues privately using GitHub's private vulnerability rep
 
 ## [0.3.0] - Context Anything
 
+- Preflight notes now warn about `REMOTE_BEHIND` (as of the last fetch) or `REMOTE_STATUS: UNKNOWN`, `DIRTY_WORKTREE` and `TEST_STATUS: REVERIFICATION_REQUIRED` without changing the status.
 - Added `context-anything dashboard` to start the local web dashboard without locating `server.mjs`.
 - Added an adaptive context strategy engine (FULL/COMPACT selection) with MCP-first targeted retrieval.
 - Added a context manifest, format parity between outputs, and canonical store safeguards; omitted decision IDs and protected checkpoints are now listed in resumes.
