@@ -24,10 +24,9 @@ import {
 const GITHUB_URL = 'https://github.com/PeepSick/context-anything';
 const WEBSITE_URL = 'https://contextanything.com';
 
-const CLI = `node cli.mjs`;
+const CLI = `context-anything`;
 
-const installCommands = `git clone ${GITHUB_URL}.git
-cd context-anything/usb-context-bridge
+const installCommands = `npm install -g @peepsick/context-anything
 
 # 1. Check your local environment
 ${CLI} doctor
@@ -40,7 +39,9 @@ ${CLI} checkpoint my-project --agent claude-code --next "Ship the next step"
 ${CLI} handoff my-project --to codex
 ${CLI} resume my-project --format prompt`;
 
-const installStandalone = `# Or build the verified standalone package
+const installStandalone = `# Or build the standalone package from source, without npm
+git clone ${GITHUB_URL}.git
+cd context-anything
 node setup.mjs
 cd context-anything
 node cli.mjs doctor
@@ -104,7 +105,7 @@ const steps = [
 
 const terminalLines = [
   {prompt: true, text: 'context-anything doctor'},
-  {prompt: false, text: 'Context Anything Doctor v0.3.0'},
+  {prompt: false, text: 'Context Anything Doctor v0.3.1'},
   {prompt: false, muted: true, text: 'Node.js: v22 (LTS recommended) · local data directory ready'},
   {prompt: true, text: 'context-anything checkpoint my-app --agent claude-code --next "Ship auth middleware"'},
   {prompt: false, accent: true, text: 'Checkpoint saved · SHA-256 verified'},
@@ -385,9 +386,7 @@ export default function App() {
             <p className="mt-5 text-xs text-slate-500">
               Once installed through the package bin, run <code className="font-mono text-slate-300">context-anything</code>{' '}
               or its short alias <code className="font-mono text-slate-300">ctxa</code>; the backward-compatible{' '}
-              <code className="font-mono text-slate-300">usb-ctx</code> alias remains supported. No npm package is published
-              yet, so from a repository checkout run <code className="font-mono text-slate-300">node cli.mjs</code>{' '}
-              inside <code className="font-mono text-slate-300">usb-context-bridge/</code>.
+              <code className="font-mono text-slate-300">usb-ctx</code> alias remains supported.
             </p>
           </div>
         </section>
@@ -401,15 +400,14 @@ export default function App() {
               </h2>
               <p className="mt-4 text-sm leading-relaxed text-slate-400 sm:text-base">
                 Context Anything is a zero-dependency Node.js package. No npm dependencies, database, or
-                cloud account are required. Clone the repository and run it directly from{' '}
-                <code className="font-mono text-slate-300">usb-context-bridge/</code>, or build the verified
-                standalone bundle into <code className="font-mono text-slate-300">context-anything/</code> with
-                the single-file installer.
+                cloud account are required. Install it from npm as{' '}
+                <code className="font-mono text-slate-300">@peepsick/context-anything</code>, or build the verified
+                standalone bundle from source with the single-file installer.
               </p>
               <ul className="mt-6 space-y-3 text-sm text-slate-300">
                 {[
                   'Requires Node.js 20 or newer (compatible with Node 18+)',
-                  'No published npm package required to run from source',
+                  'Published on npm; no runtime dependencies',
                   'Works on Windows, macOS, and Linux',
                   'Optional settings live in .env.example — no API keys needed',
                 ].map((item) => (
@@ -441,7 +439,7 @@ export default function App() {
             <div className="min-w-0 space-y-4">
               <CodeBlock
                 code={installCommands}
-                label="Quick start · repository checkout"
+                label="Quick start · npm"
                 copied={copiedBlock === 'install'}
                 onCopy={() => copyText('install', installCommands)}
               />
@@ -481,7 +479,7 @@ export default function App() {
             <a className="transition hover:text-white" href="#install">
               Install
             </a>
-            <span className="text-slate-600">MIT licensed · v0.3.0</span>
+            <span className="text-slate-600">MIT licensed · v0.3.1</span>
           </div>
         </div>
       </footer>

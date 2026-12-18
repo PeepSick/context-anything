@@ -94,7 +94,7 @@ node cli.mjs doctor
 
 The installer creates a standalone `context-anything/` directory. For existing legacy installations, consult the [upgrade and recovery notes](./usb-context-bridge/RECOVERY.md) before choosing an upgrade path.
 
-> **Package status:** The package name is `@peepsick/context-anything` (v0.3.0). If the first public release is not yet available, install from source or the single-file installer. The CLI provides `context-anything` / `ctxa` aliases alongside the backward-compatible `usb-ctx` command where configured.
+> **Package:** [`@peepsick/context-anything`](https://www.npmjs.com/package/@peepsick/context-anything) on npm (v0.3.1). The CLI provides `context-anything` / `ctxa` aliases alongside the backward-compatible `usb-ctx` command.
 
 ## How it works
 
@@ -215,7 +215,7 @@ The legacy `usb-context-bridge/` folder name is retained for compatibility; the 
 
 ```bash
 # Installs landing-site build dependencies from the committed lockfile.
-# Context Anything itself is not published to npm.
+# The website is separate from the npm package.
 npm ci
 npm run dev
 npm run build

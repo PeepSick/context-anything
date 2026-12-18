@@ -106,7 +106,7 @@ jobs:
       - name: Verify package metadata and no lifecycle scripts
         shell: bash
         run: |
-          node -e "const p=require('./package.json'); const bad=['preinstall','install','postinstall','prepare','prepublish','prepublishOnly'].filter(k=>p.scripts&&p.scripts[k]); if(p.name!=='@peepsick/context-anything'||p.version!=='0.3.0'||p.dependencies||p.devDependencies||bad.length){console.error({name:p.name,version:p.version,deps:p.dependencies,devDeps:p.devDependencies,badScripts:bad}); process.exit(1)} console.log('package metadata and lifecycle scripts: OK')"
+          node -e "const p=require('./package.json'); const bad=['preinstall','install','postinstall','prepare','prepublish','prepublishOnly'].filter(k=>p.scripts&&p.scripts[k]); if(p.name!=='@peepsick/context-anything'||!/^0\.3\.\d+$/.test(p.version)||p.dependencies||p.devDependencies||bad.length){console.error({name:p.name,version:p.version,deps:p.dependencies,devDeps:p.devDependencies,badScripts:bad}); process.exit(1)} console.log('package metadata and lifecycle scripts: OK')"
 
       - name: Build tarball and install from it (clean prefix)
         shell: bash

@@ -324,8 +324,8 @@ if (isDirect) {
   "lib/context-metrics.mjs": "3217fed0a1c7fbb6954762af97a05c2e2d150d6c4ab56c9625183883b4bf1634",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
-  "README.md": "03d8417bd4cd133ec24c71fd3329bb260e956ec18b21b6c17c2f610ce09355af",
-  "README.tr.md": "11fd36fd717644fb36134acb3cae3ec3a9b63020b379178fe8f5bdbdb872fa15",
+  "README.md": "3742f97fc286124e2117c2ef51fce8dd220f688c25e8d77a605c576f0b2d15b9",
+  "README.tr.md": "be77af9804df0b1a5b7b8a982fc663c4711c7e7304904ea50a5540de6327102c",
   "USAGE.md": "fbcdac6793f0aca96ccb6cce979ed9ef77e58446ae832c8159d4b8461b58b9a0",
   "SECURITY.md": "af3d0688959e686570fbeb9a143439f3090e16fb5c61d1ae47aa76aa7b11634d",
   "CHANGELOG.md": "3dd71c08d398d5c57ac36d8cfb53fc4cfb62b8c762623737c55c0aea916c79f2",
@@ -10621,7 +10621,7 @@ Examples below use `context-anything`; the short alias is `ctxa`, and `usb-ctx` 
 - Existing `USB_CONTEXT_DIR`, `USB_CONTEXT_PORT`, and `USB_CONTEXT_ALLOWED_WORKSPACES` variables remain supported. `CONTEXT_ANYTHING_DIR`, `CONTEXT_ANYTHING_PORT`, and `CONTEXT_ANYTHING_ALLOWED_WORKSPACES` are accepted as aliases when the legacy variable is unset.
 - Existing data files, package schemas, checkpoint chains, encrypted backups, MCP tool names (`usb_context_*`), managed rule markers, and platform configuration keys/paths keep their legacy identifiers.
 
-## Key Capabilities (v0.3.0)
+## Key Capabilities (v0.3.1)
 
 - **SHA-256 Verified Universal Packages**: Exports compute a canonical SHA-256 digest (`sha256-canonical-v1`); imports verify schema version, types, nesting depth, expiration, prototype-pollution keys, and digest integrity before touching persisted data. *(Note: SHA-256 detects corruption/tampering against an expected digest, not cryptographic signer identity.)*
 - **Interprocess Locking & Optimistic Revisions**: Concurrent MCP servers, CLI commands, and dashboard edits coordinate via atomic `O_CREAT | O_EXCL` per-project locks with stale-PID recovery and revision checks.
@@ -10717,7 +10717,7 @@ Aşağıdaki örnekler `context-anything` kullanır; kısa diğer ad `ctxa`, esk
 - Mevcut `USB_CONTEXT_DIR`, `USB_CONTEXT_PORT` ve `USB_CONTEXT_ALLOWED_WORKSPACES` değişkenleri desteklenmeye devam eder. Eski değişken tanımlı değilse `CONTEXT_ANYTHING_DIR`, `CONTEXT_ANYTHING_PORT` ve `CONTEXT_ANYTHING_ALLOWED_WORKSPACES` diğer adları kullanılır.
 - Mevcut veri dosyaları, paket şemaları, kontrol noktası zincirleri, şifreli yedekler, MCP araç adları (`usb_context_*`), yönetilen kural işaretleri ve platform yapılandırma anahtarları/yolları eski kimliklerini korur.
 
-## Temel Yetenekler (v0.3.0)
+## Temel Yetenekler (v0.3.1)
 
 - **SHA-256 Doğrulamalı Evrensel Paketler**: Dışa aktarımlar kanonik SHA-256 özeti (`sha256-canonical-v1`) üretir; içe aktarımlar şema sürümü, türler, iç içe geçme derinliği, son kullanma, prototip kirliliği anahtarları ve özet bütünlüğünü kalıcı veriye dokunmadan doğrular. *(Not: SHA-256 beklenen özete karşı bozulma/oynama tespit eder; kriptografik imzalayan kimliği kanıtlamaz.)*
 - **Süreçler Arası Kilitleme ve İyimser Revizyonlar**: Eşzamanlı MCP sunucuları, CLI komutları ve dashboard düzenlemeleri atomik `O_CREAT | O_EXCL` proje kilitleriyle koordine olur; bayat PID kurtarma ve revizyon kontrolleri içerir.
