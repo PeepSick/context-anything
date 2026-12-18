@@ -310,11 +310,11 @@ if (isDirect) {
 /*__USB_BUNDLE_START_V3__
 ===FILE: __MANIFEST__.json===
 {
-  "package.json": "c9f0f562e2dc1c040be9e32e703078c4349eaafaf357ea76f425ae6aca40edb6",
+  "package.json": "d64dd97e6712238f8d89b1d4f03c6dc2e0c6761527fc1644875bb2aaa85b29c0",
   "core.mjs": "19b4f7a2344e4a5e4054f61e8149d17115641dc47b330e310d1a19fccc1588a7",
-  "cli.mjs": "07d01b927fa90013f39eee386401bb5ac8daadb6cb122203417c7e0a1f1489d1",
-  "server.mjs": "2768e39132b9e01161fbe0960b3d60e7ca504ca35fbf57ea84f001455bc4cc75",
-  "index.html": "8ef809ad4b412ef90901135dd22083e6b981362112f09b1fc67dc7c2306c0c5f",
+  "cli.mjs": "343974b6c58ff63f913087a19a2e95c2d03e9d9761db13d2793b812a7e167ad4",
+  "server.mjs": "195d8724bbe8e20cf87b273800500b8426367b84e73a0edd460ddfcc8647db60",
+  "index.html": "8428c2f927c6c6db5503052038ac948c8a5c68f5457d6620d890ca16763bc627",
   "lib/security.mjs": "14369deb4c2bfec3b15ff6c0d07506d9a3907745ac3cc21f4088bc3625b8529b",
   "lib/lock.mjs": "a84e678ef6d58e7b2967f2e71ad50d3a657c7cc24c86a94c4f9e037d74f559bf",
   "lib/schema.mjs": "487e7810b7742ee52518ba2b1c9ee56da245d8033f30856a840d724e19dd4ddd",
@@ -323,11 +323,11 @@ if (isDirect) {
   "lib/context-metrics.mjs": "b39775fd480ff936a54bddf19df1c6daf7184302261982743418124fd5490ca5",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
-  "README.md": "267bbbed079712b313c3ff06ed7c763cff1490738d9e76700718fb07cbfe2bbf",
-  "README.tr.md": "f9dd9b2118e31c7ad5fa42de8a6ed1ceaaefd5ac4d4ee4f5d560034ad418bd74",
+  "README.md": "f07c57334698d321b2a388f142b5edbf35d0baf139f215219d15c0244c7f8732",
+  "README.tr.md": "1f5c1ca135658458d8e80477cca1a8bd0abca77a97406aec5b3cb3ac1902195b",
   "USAGE.md": "fbcdac6793f0aca96ccb6cce979ed9ef77e58446ae832c8159d4b8461b58b9a0",
   "SECURITY.md": "af3d0688959e686570fbeb9a143439f3090e16fb5c61d1ae47aa76aa7b11634d",
-  "CHANGELOG.md": "2599a20a7dd23ba8f05170663a930ee0ca129af8e39a5586fd0a7ee8a3b9f3b1",
+  "CHANGELOG.md": "b9918f31ec97ea096e0437cd83796d4808a6958a0f5081033f42adc3d4dda5a0",
   "PLATFORMS.md": "2877006fab0c007fa86a4983873d6ae8cd1100f5e4786a2d20e63ef650eaa11b",
   "THREAT_MODEL.md": "ac161e79093344949f4adc71be329e31e1c93affb0fbb74e3a08da1456d90f61",
   "RECOVERY.md": "1a3979bd087ef61d93c606a7f6ed653833c48672dc53a14be522a97c49c298d5",
@@ -342,9 +342,9 @@ if (isDirect) {
   "author": "PeepSick",
   "type": "module",
   "bin": {
-    "context-anything": "./cli.mjs",
-    "ctxa": "./cli.mjs",
-    "usb-ctx": "./cli.mjs"
+    "context-anything": "cli.mjs",
+    "ctxa": "cli.mjs",
+    "usb-ctx": "cli.mjs"
   },
   "files": [
     "core.mjs",
@@ -389,7 +389,7 @@ if (isDirect) {
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/PeepSick/context-anything.git",
+    "url": "git+https://github.com/PeepSick/context-anything.git",
     "directory": "usb-context-bridge"
   },
   "homepage": "https://contextanything.com",
@@ -2784,8 +2784,8 @@ Commands:
   platforms  [--detect] [--json]         List platforms and evidence-backed support status
   setup      [platform|rules] [--detect] [--id proj] [--global] [--allow-global] [--read-only] [--dry-run] [--apply] [--verify] [--rollback] [--remove]
   gc         <projectId> [--dry-run|--apply] [--max-keep N]
-  dashboard  [--port N] [--project id] [--read-only]
-                                         Start the local web dashboard (loopback only)
+  dashboard  [--port N] [--project id] [--read-only] [--no-open]
+                                         Start the local web dashboard and open it, already paired
   token                                  Show current local HTTP pairing code (from 0600 runtime file)
   revoke     <projectId> --confirm       Delete local project (creates pre-revoke backup first)
   uninstall  [--confirm] [--purge-data]  Remove platform configs safely (preserves context data by default)
@@ -3596,6 +3596,7 @@ async function main() {
         port: flags.port === undefined ? defaultPort : Number(flags.port),
         scopedProjectId: flags.project ? core.validateProjectId(String(flags.project)) : null,
         readOnly: Boolean(flags['read-only']),
+        openBrowser: flags['no-open'] === undefined,
         tokenCommand: (port) => (port === 4747 ? 'context-anything token' : `context-anything token --port ${port}`)
       });
       break;
@@ -3666,6 +3667,7 @@ import crypto from 'node:crypto';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
+import { spawn } from 'node:child_process';
 import * as core from './core.mjs';
 import * as platforms from './lib/platforms.mjs';
 import { readFileBounded, MAX_JSON_BYTES } from './lib/security.mjs';
@@ -4508,6 +4510,7 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
   const apiToken = crypto.randomBytes(32).toString('hex');
   const pairingCode = crypto.randomBytes(6).toString('hex'); // 12-char pairing code
   const sessionSecret = crypto.randomBytes(32);
+  let launchTicket = null; // { code, expiresAt }: single-use, short-lived auto-pairing for "dashboard"
   const sessions = new Map(); // sid -> { csrfToken, expiresAt }
   const rateBuckets = new Map(); // key -> { count, resetAt }
 
@@ -4563,6 +4566,18 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
       return { authenticated: false, reason: 'CSRF token invalid or missing' };
     }
     return { authenticated: true, mode: 'session', sid: sess.sid };
+  }
+
+  function createLaunchUrl(listeningPort) {
+    launchTicket = { code: crypto.randomBytes(24).toString('hex'), expiresAt: Date.now() + 60_000 };
+    // The ticket travels in the URL fragment, which browsers never send to a server or a Referer header.
+    return `http://127.0.0.1:${listeningPort}/#launch=${launchTicket.code}`;
+  }
+
+  function consumeLaunchTicket(code) {
+    if (!launchTicket || launchTicket.expiresAt < Date.now() || !constantTimeEqual(code, launchTicket.code)) return false;
+    launchTicket = null;
+    return true;
   }
 
   let actualPort = port;
@@ -4622,7 +4637,7 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
         }
         const body = await readJsonBody(req, 8 * 1024);
         const code = String(body.code || '').trim();
-        if (!constantTimeEqual(code, pairingCode) && !constantTimeEqual(code, apiToken)) {
+        if (!constantTimeEqual(code, pairingCode) && !constantTimeEqual(code, apiToken) && !consumeLaunchTicket(code)) {
           return sendJson(res, 401, { error: 'Invalid pairing code.' });
         }
         const sid = crypto.randomBytes(24).toString('hex');
@@ -5012,14 +5027,23 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
 
   server.on('close', cleanupRuntimeAuthFile);
 
-  return { server, apiToken, pairingCode, writeRuntimeAuthFile, cleanupRuntimeAuthFile };
+  return { server, apiToken, pairingCode, createLaunchUrl, writeRuntimeAuthFile, cleanupRuntimeAuthFile };
 }
 
-export function startHttpServer({ port = OPTS.port, scopedProjectId = OPTS.project, readOnly = OPTS.readOnly, tokenCommand = null } = {}) {
+function openInBrowser(url) {
+  const [cmd, args] = process.platform === 'win32'
+    ? ['cmd.exe', ['/d', '/c', 'start', '', url]]
+    : [process.platform === 'darwin' ? 'open' : 'xdg-open', [url]];
+  const child = spawn(cmd, args, { stdio: 'ignore', detached: process.platform !== 'win32', windowsHide: true });
+  child.on('error', () => {}); // No browser available: the printed address and token command still work.
+  child.unref();
+}
+
+export function startHttpServer({ port = OPTS.port, scopedProjectId = OPTS.project, readOnly = OPTS.readOnly, tokenCommand = null, openBrowser = false } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error('Invalid port. Use a number between 0 and 65535.');
   }
-  const { server, writeRuntimeAuthFile, cleanupRuntimeAuthFile } = createHttpServer({ port, scopedProjectId, readOnly });
+  const { server, createLaunchUrl, writeRuntimeAuthFile, cleanupRuntimeAuthFile } = createHttpServer({ port, scopedProjectId, readOnly });
   const cliScript = path.join(__dirname, 'cli.mjs');
   const serverScript = path.join(__dirname, 'server.mjs');
 
@@ -5044,6 +5068,10 @@ export function startHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proje
     writeRuntimeAuthFile(addr.port);
     console.log(`Context Anything v${PKG.version}: http://127.0.0.1:${addr.port}`);
     console.log(`Authentication enabled. Run "${tokenCommand ? tokenCommand(addr.port) : `node ${cliScript} token`}" to get your browser pairing code.`);
+    if (openBrowser) {
+      console.log('Opening the dashboard in your browser. Keep this window open; press Ctrl+C to stop.');
+      openInBrowser(createLaunchUrl(addr.port));
+    }
     console.log(`CLI: node ${cliScript} help`);
     console.log(`MCP stdio (project-scoped): node ${serverScript} --mcp --project <projectId> (or pass --allow-global)`);
   });
@@ -5332,7 +5360,7 @@ if (isDirectRun) {
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="authTitle">
     <h3 id="authTitle" class="mt-0">Local Server Authentication Required</h3>
     <p id="authDesc" class="muted">
-      Enter the one-time pairing code from your local terminal (<code>usb-ctx token</code>) to unlock this browser session.
+      Enter the one-time pairing code from your local terminal (<code>context-anything token</code>) to unlock this browser session.
     </p>
     <div class="my-12">
       <label for="pairingCodeInput" id="lblPairingCode">Pairing Code</label>
@@ -5928,6 +5956,7 @@ if (isDirectRun) {
     const brandLogo = document.querySelector('.brand-logo');
     if (brandLogo) $('metricsLogo').src = brandLogo.getAttribute('src') || '';
     bindEvents();
+    await pairFromLaunchLink();
     try {
       const health = await api('/api/health');
       if (health.requiresAuth) {
@@ -5952,6 +5981,20 @@ if (isDirectRun) {
       $('connBadge').className = 'badge warn';
       $('authDesc').textContent = 'Local server is not running. Start "node server.mjs" or switch explicitly to unverified browser-only mode.';
       $('authGate').classList.remove('hidden');
+    }
+  }
+
+  // "context-anything dashboard" opens the page with a single-use ticket in the URL fragment.
+  async function pairFromLaunchLink() {
+    const match = /^#launch=([a-f0-9]{48})$/.exec(location.hash);
+    if (!match) return;
+    history.replaceState(null, '', location.pathname);
+    try {
+      const res = await api('/api/auth/pair', { method: 'POST', body: JSON.stringify({ code: match[1] }) });
+      csrfToken = res.csrfToken;
+      saveStoredCsrfToken(csrfToken);
+    } catch {
+      // Expired or already used: fall back to the pairing code prompt.
     }
   }
 
@@ -10248,7 +10291,7 @@ ctxa resume my-app --format prompt --max-chars 12000
 
 Or run from source without installing:
 
-With the npm package, start the dashboard with one command (then run `context-anything token` in a second terminal for the pairing code):
+With the npm package, one command is enough: the dashboard opens in your browser already paired (`context-anything token` is only needed to pair manually):
 
 ```bash
 context-anything dashboard
@@ -10344,7 +10387,7 @@ ctxa resume uygulamam --format prompt --max-chars 12000
 
 Veya kurulum yapmadan kaynaktan çalıştırın:
 
-npm ile kurduysanız paneli tek komutla başlatın (eşleştirme kodu için ikinci terminalde `context-anything token`):
+npm ile kurduysanız tek komut yeterli: panel tarayıcıda eşleşmiş olarak açılır (elle eşleştirmek isterseniz `context-anything token`):
 
 ```bash
 context-anything dashboard
@@ -10513,7 +10556,7 @@ Please report security issues privately using GitHub's private vulnerability rep
 ## [0.3.0] - Context Anything
 
 - Preflight notes now warn about `REMOTE_BEHIND` (as of the last fetch) or `REMOTE_STATUS: UNKNOWN`, `DIRTY_WORKTREE` and `TEST_STATUS: REVERIFICATION_REQUIRED` without changing the status.
-- Added `context-anything dashboard` to start the local web dashboard without locating `server.mjs`.
+- Added `context-anything dashboard` to start the local web dashboard without locating `server.mjs`; it opens the browser already paired through a single-use, 60-second link (`--no-open` to disable).
 - Added an adaptive context strategy engine (FULL/COMPACT selection) with MCP-first targeted retrieval.
 - Added a context manifest, format parity between outputs, and canonical store safeguards; omitted decision IDs and protected checkpoints are now listed in resumes.
 - Added sealed archives with restore, isolation of corrupt checkpoints, and recorded integrity migration; trimmed evidence and task history are archived.

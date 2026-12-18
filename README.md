@@ -154,7 +154,7 @@ Check the [complete usage guide](./usb-context-bridge/USAGE.md) for safe platfor
 
 ### Local dashboard
 
-With the npm package, start the dashboard with one command (then run `context-anything token` in a second terminal for the pairing code):
+With the npm package, one command is enough: the dashboard opens in your browser already paired (`context-anything token` is only needed to pair manually):
 
 ```bash
 context-anything dashboard

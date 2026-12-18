@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
+import { spawn } from 'node:child_process';
 import * as core from './core.mjs';
 import * as platforms from './lib/platforms.mjs';
 import { readFileBounded, MAX_JSON_BYTES } from './lib/security.mjs';
@@ -848,6 +849,7 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
   const apiToken = crypto.randomBytes(32).toString('hex');
   const pairingCode = crypto.randomBytes(6).toString('hex'); // 12-char pairing code
   const sessionSecret = crypto.randomBytes(32);
+  let launchTicket = null; // { code, expiresAt }: single-use, short-lived auto-pairing for "dashboard"
   const sessions = new Map(); // sid -> { csrfToken, expiresAt }
   const rateBuckets = new Map(); // key -> { count, resetAt }
 
@@ -903,6 +905,18 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
       return { authenticated: false, reason: 'CSRF token invalid or missing' };
     }
     return { authenticated: true, mode: 'session', sid: sess.sid };
+  }
+
+  function createLaunchUrl(listeningPort) {
+    launchTicket = { code: crypto.randomBytes(24).toString('hex'), expiresAt: Date.now() + 60_000 };
+    // The ticket travels in the URL fragment, which browsers never send to a server or a Referer header.
+    return `http://127.0.0.1:${listeningPort}/#launch=${launchTicket.code}`;
+  }
+
+  function consumeLaunchTicket(code) {
+    if (!launchTicket || launchTicket.expiresAt < Date.now() || !constantTimeEqual(code, launchTicket.code)) return false;
+    launchTicket = null;
+    return true;
   }
 
   let actualPort = port;
@@ -962,7 +976,7 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
         }
         const body = await readJsonBody(req, 8 * 1024);
         const code = String(body.code || '').trim();
-        if (!constantTimeEqual(code, pairingCode) && !constantTimeEqual(code, apiToken)) {
+        if (!constantTimeEqual(code, pairingCode) && !constantTimeEqual(code, apiToken) && !consumeLaunchTicket(code)) {
           return sendJson(res, 401, { error: 'Invalid pairing code.' });
         }
         const sid = crypto.randomBytes(24).toString('hex');
@@ -1352,14 +1366,23 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
 
   server.on('close', cleanupRuntimeAuthFile);
 
-  return { server, apiToken, pairingCode, writeRuntimeAuthFile, cleanupRuntimeAuthFile };
+  return { server, apiToken, pairingCode, createLaunchUrl, writeRuntimeAuthFile, cleanupRuntimeAuthFile };
 }
 
-export function startHttpServer({ port = OPTS.port, scopedProjectId = OPTS.project, readOnly = OPTS.readOnly, tokenCommand = null } = {}) {
+function openInBrowser(url) {
+  const [cmd, args] = process.platform === 'win32'
+    ? ['cmd.exe', ['/d', '/c', 'start', '', url]]
+    : [process.platform === 'darwin' ? 'open' : 'xdg-open', [url]];
+  const child = spawn(cmd, args, { stdio: 'ignore', detached: process.platform !== 'win32', windowsHide: true });
+  child.on('error', () => {}); // No browser available: the printed address and token command still work.
+  child.unref();
+}
+
+export function startHttpServer({ port = OPTS.port, scopedProjectId = OPTS.project, readOnly = OPTS.readOnly, tokenCommand = null, openBrowser = false } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error('Invalid port. Use a number between 0 and 65535.');
   }
-  const { server, writeRuntimeAuthFile, cleanupRuntimeAuthFile } = createHttpServer({ port, scopedProjectId, readOnly });
+  const { server, createLaunchUrl, writeRuntimeAuthFile, cleanupRuntimeAuthFile } = createHttpServer({ port, scopedProjectId, readOnly });
   const cliScript = path.join(__dirname, 'cli.mjs');
   const serverScript = path.join(__dirname, 'server.mjs');
 
@@ -1384,6 +1407,10 @@ export function startHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proje
     writeRuntimeAuthFile(addr.port);
     console.log(`Context Anything v${PKG.version}: http://127.0.0.1:${addr.port}`);
     console.log(`Authentication enabled. Run "${tokenCommand ? tokenCommand(addr.port) : `node ${cliScript} token`}" to get your browser pairing code.`);
+    if (openBrowser) {
+      console.log('Opening the dashboard in your browser. Keep this window open; press Ctrl+C to stop.');
+      openInBrowser(createLaunchUrl(addr.port));
+    }
     console.log(`CLI: node ${cliScript} help`);
     console.log(`MCP stdio (project-scoped): node ${serverScript} --mcp --project <projectId> (or pass --allow-global)`);
   });

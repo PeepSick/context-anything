@@ -3,7 +3,7 @@
 ## [0.3.0] - Context Anything
 
 - Preflight notes now warn about `REMOTE_BEHIND` (as of the last fetch) or `REMOTE_STATUS: UNKNOWN`, `DIRTY_WORKTREE` and `TEST_STATUS: REVERIFICATION_REQUIRED` without changing the status.
-- Added `context-anything dashboard` to start the local web dashboard without locating `server.mjs`.
+- Added `context-anything dashboard` to start the local web dashboard without locating `server.mjs`; it opens the browser already paired through a single-use, 60-second link (`--no-open` to disable).
 - Added an adaptive context strategy engine (FULL/COMPACT selection) with MCP-first targeted retrieval.
 - Added a context manifest, format parity between outputs, and canonical store safeguards; omitted decision IDs and protected checkpoints are now listed in resumes.
 - Added sealed archives with restore, isolation of corrupt checkpoints, and recorded integrity migration; trimmed evidence and task history are archived.

@@ -139,7 +139,7 @@ test('cli: dashboard command serves the local dashboard and pairs with the token
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'usb-dash-'));
   const env = { ...process.env, USB_CONTEXT_DIR: dataDir };
   const cli = fileURLToPath(new URL('../cli.mjs', import.meta.url));
-  const child = spawn(process.execPath, [cli, 'dashboard', '--port=0'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [cli, 'dashboard', '--port=0', '--no-open'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   try {
     const output = await new Promise((resolve, reject) => {
       let text = '';
@@ -160,6 +160,25 @@ test('cli: dashboard command serves the local dashboard and pairs with the token
     const exited = new Promise((resolve) => child.once('exit', resolve));
     child.kill();
     await exited;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('http: dashboard launch ticket pairs exactly once', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'usb-launch-'));
+  process.env.USB_CONTEXT_DIR = dataDir;
+  const { createHttpServer } = await import(`../server.mjs?t=${Date.now()}`);
+  const { server, createLaunchUrl } = createHttpServer({ port: 0 });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const code = new URL(createLaunchUrl(server.address().port)).hash.replace('#launch=', '');
+    const pair = (value) => fetch(`${base}/api/auth/pair`, { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify({ code: value }) });
+    assert.equal((await pair('0'.repeat(48))).status, 401);
+    assert.equal((await pair(code)).status, 200);
+    assert.equal((await pair(code)).status, 401);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });

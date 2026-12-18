@@ -154,7 +154,7 @@ Güvenli platform kurulumu, içe aktarma stratejileri, yedekleme, geri yükleme,
 
 ### Yerel panel
 
-npm ile kurduysanız paneli tek komutla başlatın (eşleştirme kodu için ikinci terminalde `context-anything token`):
+npm ile kurduysanız tek komut yeterli: panel tarayıcıda eşleşmiş olarak açılır (elle eşleştirmek isterseniz `context-anything token`):
 
 ```bash
 context-anything dashboard

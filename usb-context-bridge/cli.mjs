@@ -136,8 +136,8 @@ Commands:
   platforms  [--detect] [--json]         List platforms and evidence-backed support status
   setup      [platform|rules] [--detect] [--id proj] [--global] [--allow-global] [--read-only] [--dry-run] [--apply] [--verify] [--rollback] [--remove]
   gc         <projectId> [--dry-run|--apply] [--max-keep N]
-  dashboard  [--port N] [--project id] [--read-only]
-                                         Start the local web dashboard (loopback only)
+  dashboard  [--port N] [--project id] [--read-only] [--no-open]
+                                         Start the local web dashboard and open it, already paired
   token                                  Show current local HTTP pairing code (from 0600 runtime file)
   revoke     <projectId> --confirm       Delete local project (creates pre-revoke backup first)
   uninstall  [--confirm] [--purge-data]  Remove platform configs safely (preserves context data by default)
@@ -948,6 +948,7 @@ async function main() {
         port: flags.port === undefined ? defaultPort : Number(flags.port),
         scopedProjectId: flags.project ? core.validateProjectId(String(flags.project)) : null,
         readOnly: Boolean(flags['read-only']),
+        openBrowser: flags['no-open'] === undefined,
         tokenCommand: (port) => (port === 4747 ? 'context-anything token' : `context-anything token --port ${port}`)
       });
       break;

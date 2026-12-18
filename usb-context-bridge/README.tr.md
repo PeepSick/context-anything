@@ -33,7 +33,7 @@ ctxa resume uygulamam --format prompt --max-chars 12000
 
 Veya kurulum yapmadan kaynaktan çalıştırın:
 
-npm ile kurduysanız paneli tek komutla başlatın (eşleştirme kodu için ikinci terminalde `context-anything token`):
+npm ile kurduysanız tek komut yeterli: panel tarayıcıda eşleşmiş olarak açılır (elle eşleştirmek isterseniz `context-anything token`):
 
 ```bash
 context-anything dashboard

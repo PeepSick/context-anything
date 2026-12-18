@@ -266,7 +266,7 @@
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="authTitle">
     <h3 id="authTitle" class="mt-0">Local Server Authentication Required</h3>
     <p id="authDesc" class="muted">
-      Enter the one-time pairing code from your local terminal (<code>usb-ctx token</code>) to unlock this browser session.
+      Enter the one-time pairing code from your local terminal (<code>context-anything token</code>) to unlock this browser session.
     </p>
     <div class="my-12">
       <label for="pairingCodeInput" id="lblPairingCode">Pairing Code</label>
@@ -862,6 +862,7 @@
     const brandLogo = document.querySelector('.brand-logo');
     if (brandLogo) $('metricsLogo').src = brandLogo.getAttribute('src') || '';
     bindEvents();
+    await pairFromLaunchLink();
     try {
       const health = await api('/api/health');
       if (health.requiresAuth) {
@@ -886,6 +887,20 @@
       $('connBadge').className = 'badge warn';
       $('authDesc').textContent = 'Local server is not running. Start "node server.mjs" or switch explicitly to unverified browser-only mode.';
       $('authGate').classList.remove('hidden');
+    }
+  }
+
+  // "context-anything dashboard" opens the page with a single-use ticket in the URL fragment.
+  async function pairFromLaunchLink() {
+    const match = /^#launch=([a-f0-9]{48})$/.exec(location.hash);
+    if (!match) return;
+    history.replaceState(null, '', location.pathname);
+    try {
+      const res = await api('/api/auth/pair', { method: 'POST', body: JSON.stringify({ code: match[1] }) });
+      csrfToken = res.csrfToken;
+      saveStoredCsrfToken(csrfToken);
+    } catch {
+      // Expired or already used: fall back to the pairing code prompt.
     }
   }
 

@@ -33,7 +33,7 @@ ctxa resume my-app --format prompt --max-chars 12000
 
 Or run from source without installing:
 
-With the npm package, start the dashboard with one command (then run `context-anything token` in a second terminal for the pairing code):
+With the npm package, one command is enough: the dashboard opens in your browser already paired (`context-anything token` is only needed to pair manually):
 
 ```bash
 context-anything dashboard

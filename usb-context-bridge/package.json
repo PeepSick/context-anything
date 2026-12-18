@@ -5,9 +5,9 @@
   "author": "PeepSick",
   "type": "module",
   "bin": {
-    "context-anything": "./cli.mjs",
-    "ctxa": "./cli.mjs",
-    "usb-ctx": "./cli.mjs"
+    "context-anything": "cli.mjs",
+    "ctxa": "cli.mjs",
+    "usb-ctx": "cli.mjs"
   },
   "files": [
     "core.mjs",
@@ -52,7 +52,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/PeepSick/context-anything.git",
+    "url": "git+https://github.com/PeepSick/context-anything.git",
     "directory": "usb-context-bridge"
   },
   "homepage": "https://contextanything.com",
