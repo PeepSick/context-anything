@@ -328,7 +328,7 @@ if (isDirect) {
   "README.tr.md": "11fd36fd717644fb36134acb3cae3ec3a9b63020b379178fe8f5bdbdb872fa15",
   "USAGE.md": "fbcdac6793f0aca96ccb6cce979ed9ef77e58446ae832c8159d4b8461b58b9a0",
   "SECURITY.md": "af3d0688959e686570fbeb9a143439f3090e16fb5c61d1ae47aa76aa7b11634d",
-  "CHANGELOG.md": "dec573df6cd452abbbadd4705f81cf2d3d5d385c6e122980f6382229ba3552c5",
+  "CHANGELOG.md": "3dd71c08d398d5c57ac36d8cfb53fc4cfb62b8c762623737c55c0aea916c79f2",
   "PLATFORMS.md": "2877006fab0c007fa86a4983873d6ae8cd1100f5e4786a2d20e63ef650eaa11b",
   "THREAT_MODEL.md": "ac161e79093344949f4adc71be329e31e1c93affb0fbb74e3a08da1456d90f61",
   "RECOVERY.md": "1a3979bd087ef61d93c606a7f6ed653833c48672dc53a14be522a97c49c298d5",
@@ -10864,7 +10864,7 @@ Please report security issues privately using GitHub's private vulnerability rep
 - `checkpoint --done` removes the matching pending item, as `task --done` does.
 
 ### Added
-- Pending items have stable IDs (`P-xxxxxxxx`) shown by `status`, `task` and resume output; close them with `task --done-id <id>`. An ID is assigned when the item is created and stays the same when its text is edited in the dashboard. 0.3.0 records need no migration.
+- Pending items have stable IDs (`P-xxxxxxxx`) shown by `status`, `task` and resume output; close them with `task --done-id <id>`. An ID is assigned when the item is created and stays the same when the line is edited or moved in the dashboard. If lines are added or removed at the same spot in the same save, the edited line cannot be told apart and gets a new ID. 0.3.0 records need no migration.
 - Open questions: `task --question "..."`, then `--close-question <id> --answer "..."`. Also available through `usb_context_update_task`.
 
 ### Changed

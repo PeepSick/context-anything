@@ -10,7 +10,7 @@
 - `checkpoint --done` removes the matching pending item, as `task --done` does.
 
 ### Added
-- Pending items have stable IDs (`P-xxxxxxxx`) shown by `status`, `task` and resume output; close them with `task --done-id <id>`. An ID is assigned when the item is created and stays the same when its text is edited in the dashboard. 0.3.0 records need no migration.
+- Pending items have stable IDs (`P-xxxxxxxx`) shown by `status`, `task` and resume output; close them with `task --done-id <id>`. An ID is assigned when the item is created and stays the same when the line is edited or moved in the dashboard. If lines are added or removed at the same spot in the same save, the edited line cannot be told apart and gets a new ID. 0.3.0 records need no migration.
 - Open questions: `task --question "..."`, then `--close-question <id> --answer "..."`. Also available through `usb_context_update_task`.
 
 ### Changed
