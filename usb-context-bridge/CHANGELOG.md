@@ -6,10 +6,11 @@
 - Repeated options such as `--done a --done b` are all applied; before, only the last one was kept.
 - Unknown options, missing values, non-numeric numbers, repeated single-value options and a `task` call with nothing to change now fail with an error instead of reporting success. **Scripts that relied on options being silently ignored will now fail.**
 - A folder without Git reports `NO_GIT` with a plain verification warning instead of `WORKSPACE_MISMATCH` and a raw `git` error. A project that had a Git baseline and lost it still reports `WORKSPACE_MISMATCH`.
+- A merge import keeps open questions and existing item IDs.
 - `checkpoint --done` removes the matching pending item, as `task --done` does.
 
 ### Added
-- Pending items have stable IDs (`P-xxxxxxxx`) shown by `status`, `task` and resume output; close them with `task --done-id <id>`. IDs are derived from the item text, so 0.3.0 records need no migration.
+- Pending items have stable IDs (`P-xxxxxxxx`) shown by `status`, `task` and resume output; close them with `task --done-id <id>`. An ID is assigned when the item is created and stays the same when its text is edited in the dashboard. 0.3.0 records need no migration.
 - Open questions: `task --question "..."`, then `--close-question <id> --answer "..."`. Also available through `usb_context_update_task`.
 
 ### Changed
