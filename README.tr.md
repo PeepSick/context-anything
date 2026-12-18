@@ -154,6 +154,14 @@ Güvenli platform kurulumu, içe aktarma stratejileri, yedekleme, geri yükleme,
 
 ### Yerel panel
 
+npm ile kurduysanız paneli tek komutla başlatın (eşleştirme kodu için ikinci terminalde `context-anything token`):
+
+```bash
+context-anything dashboard
+```
+
+Kaynaktan çalıştırıyorsanız:
+
 ```bash
 # Terminal 1, usb-context-bridge/ içinde:
 node server.mjs

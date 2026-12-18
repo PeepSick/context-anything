@@ -1355,12 +1355,11 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
   return { server, apiToken, pairingCode, writeRuntimeAuthFile, cleanupRuntimeAuthFile };
 }
 
-function startHttpServer() {
-  const { server, writeRuntimeAuthFile, cleanupRuntimeAuthFile } = createHttpServer({
-    port: OPTS.port,
-    scopedProjectId: OPTS.project,
-    readOnly: OPTS.readOnly
-  });
+export function startHttpServer({ port = OPTS.port, scopedProjectId = OPTS.project, readOnly = OPTS.readOnly, tokenCommand = null } = {}) {
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error('Invalid port. Use a number between 0 and 65535.');
+  }
+  const { server, writeRuntimeAuthFile, cleanupRuntimeAuthFile } = createHttpServer({ port, scopedProjectId, readOnly });
   const cliScript = path.join(__dirname, 'cli.mjs');
   const serverScript = path.join(__dirname, 'server.mjs');
 
@@ -1372,11 +1371,19 @@ function startHttpServer() {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
-  server.listen(OPTS.port, '127.0.0.1', () => {
+  server.on('error', (err) => {
+    const reason = err.code === 'EADDRINUSE'
+      ? `Port ${port} is already in use. Close the other dashboard or pass --port <number>.`
+      : err.message;
+    process.stderr.write(`[context-anything] ${reason}\n`);
+    process.exit(1);
+  });
+
+  server.listen(port, '127.0.0.1', () => {
     const addr = server.address();
     writeRuntimeAuthFile(addr.port);
     console.log(`Context Anything v${PKG.version}: http://127.0.0.1:${addr.port}`);
-    console.log(`Authentication enabled. Run "node ${cliScript} token" to get your browser pairing code.`);
+    console.log(`Authentication enabled. Run "${tokenCommand ? tokenCommand(addr.port) : `node ${cliScript} token`}" to get your browser pairing code.`);
     console.log(`CLI: node ${cliScript} help`);
     console.log(`MCP stdio (project-scoped): node ${serverScript} --mcp --project <projectId> (or pass --allow-global)`);
   });

@@ -2,6 +2,7 @@
 
 ## [0.3.0] - Context Anything
 
+- Added `context-anything dashboard` to start the local web dashboard without locating `server.mjs`.
 - Added an adaptive context strategy engine (FULL/COMPACT selection) with MCP-first targeted retrieval.
 - Added a context manifest, format parity between outputs, and canonical store safeguards; omitted decision IDs and protected checkpoints are now listed in resumes.
 - Added sealed archives with restore, isolation of corrupt checkpoints, and recorded integrity migration; trimmed evidence and task history are archived.

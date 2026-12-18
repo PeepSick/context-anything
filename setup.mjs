@@ -312,8 +312,8 @@ if (isDirect) {
 {
   "package.json": "c9f0f562e2dc1c040be9e32e703078c4349eaafaf357ea76f425ae6aca40edb6",
   "core.mjs": "19b4f7a2344e4a5e4054f61e8149d17115641dc47b330e310d1a19fccc1588a7",
-  "cli.mjs": "4c512d33773c10e2d1be0b3bacb9e639360096d90e14d219e38a665efe947610",
-  "server.mjs": "43bdbae3af2b66f080d949a7b29da690affdbf05868cfad507c3bf4337c152af",
+  "cli.mjs": "07d01b927fa90013f39eee386401bb5ac8daadb6cb122203417c7e0a1f1489d1",
+  "server.mjs": "2768e39132b9e01161fbe0960b3d60e7ca504ca35fbf57ea84f001455bc4cc75",
   "index.html": "8ef809ad4b412ef90901135dd22083e6b981362112f09b1fc67dc7c2306c0c5f",
   "lib/security.mjs": "14369deb4c2bfec3b15ff6c0d07506d9a3907745ac3cc21f4088bc3625b8529b",
   "lib/lock.mjs": "a84e678ef6d58e7b2967f2e71ad50d3a657c7cc24c86a94c4f9e037d74f559bf",
@@ -323,11 +323,11 @@ if (isDirect) {
   "lib/context-metrics.mjs": "b39775fd480ff936a54bddf19df1c6daf7184302261982743418124fd5490ca5",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
-  "README.md": "3f80caeb9aa883a7826f659d1139ff7db7300f1a833b006af5d777787b5f0792",
-  "README.tr.md": "45702012210a53e19548b88454ea3d386cc5c699d88a92f4342248ce62353b53",
+  "README.md": "267bbbed079712b313c3ff06ed7c763cff1490738d9e76700718fb07cbfe2bbf",
+  "README.tr.md": "f9dd9b2118e31c7ad5fa42de8a6ed1ceaaefd5ac4d4ee4f5d560034ad418bd74",
   "USAGE.md": "fbcdac6793f0aca96ccb6cce979ed9ef77e58446ae832c8159d4b8461b58b9a0",
   "SECURITY.md": "af3d0688959e686570fbeb9a143439f3090e16fb5c61d1ae47aa76aa7b11634d",
-  "CHANGELOG.md": "797c408c212a9975dcca2592413b215d59061e6b6f57e6d29da2eebb7e451124",
+  "CHANGELOG.md": "313845698fc9936d9584e4905c74f6990a1b34566560600dad43e02b96482589",
   "PLATFORMS.md": "2877006fab0c007fa86a4983873d6ae8cd1100f5e4786a2d20e63ef650eaa11b",
   "THREAT_MODEL.md": "ac161e79093344949f4adc71be329e31e1c93affb0fbb74e3a08da1456d90f61",
   "RECOVERY.md": "1a3979bd087ef61d93c606a7f6ed653833c48672dc53a14be522a97c49c298d5",
@@ -2784,6 +2784,8 @@ Commands:
   platforms  [--detect] [--json]         List platforms and evidence-backed support status
   setup      [platform|rules] [--detect] [--id proj] [--global] [--allow-global] [--read-only] [--dry-run] [--apply] [--verify] [--rollback] [--remove]
   gc         <projectId> [--dry-run|--apply] [--max-keep N]
+  dashboard  [--port N] [--project id] [--read-only]
+                                         Start the local web dashboard (loopback only)
   token                                  Show current local HTTP pairing code (from 0600 runtime file)
   revoke     <projectId> --confirm       Delete local project (creates pre-revoke backup first)
   uninstall  [--confirm] [--purge-data]  Remove platform configs safely (preserves context data by default)
@@ -3587,11 +3589,23 @@ async function main() {
       break;
     }
 
+    case 'dashboard': {
+      const { startHttpServer } = await import('./server.mjs');
+      const defaultPort = Number(process.env.USB_CONTEXT_PORT || process.env.CONTEXT_ANYTHING_PORT || 4747);
+      startHttpServer({
+        port: flags.port === undefined ? defaultPort : Number(flags.port),
+        scopedProjectId: flags.project ? core.validateProjectId(String(flags.project)) : null,
+        readOnly: Boolean(flags['read-only']),
+        tokenCommand: (port) => (port === 4747 ? 'context-anything token' : `context-anything token --port ${port}`)
+      });
+      break;
+    }
+
     case 'token': {
       const port = Number(flags.port || process.env.USB_CONTEXT_PORT || process.env.CONTEXT_ANYTHING_PORT || 4747);
       const runtimeFile = path.join(core.getPaths().runtimeDir, `server-${port}.json`);
       if (!fs.existsSync(runtimeFile)) {
-        throw new Error(`No running server auth file found for port ${port}. Start the server first with "node server.mjs".`);
+        throw new Error(`No running server auth file found for port ${port}. Start it first with "context-anything dashboard".`);
       }
       const info = JSON.parse(readFileBounded(runtimeFile, 64 * 1024));
       if (asJson) return out({ port, pairingCode: info.pairingCode, expiresAt: info.pairingExpiresAt }, true);
@@ -5001,12 +5015,11 @@ export function createHttpServer({ port = OPTS.port, scopedProjectId = OPTS.proj
   return { server, apiToken, pairingCode, writeRuntimeAuthFile, cleanupRuntimeAuthFile };
 }
 
-function startHttpServer() {
-  const { server, writeRuntimeAuthFile, cleanupRuntimeAuthFile } = createHttpServer({
-    port: OPTS.port,
-    scopedProjectId: OPTS.project,
-    readOnly: OPTS.readOnly
-  });
+export function startHttpServer({ port = OPTS.port, scopedProjectId = OPTS.project, readOnly = OPTS.readOnly, tokenCommand = null } = {}) {
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error('Invalid port. Use a number between 0 and 65535.');
+  }
+  const { server, writeRuntimeAuthFile, cleanupRuntimeAuthFile } = createHttpServer({ port, scopedProjectId, readOnly });
   const cliScript = path.join(__dirname, 'cli.mjs');
   const serverScript = path.join(__dirname, 'server.mjs');
 
@@ -5018,11 +5031,19 @@ function startHttpServer() {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
-  server.listen(OPTS.port, '127.0.0.1', () => {
+  server.on('error', (err) => {
+    const reason = err.code === 'EADDRINUSE'
+      ? `Port ${port} is already in use. Close the other dashboard or pass --port <number>.`
+      : err.message;
+    process.stderr.write(`[context-anything] ${reason}\n`);
+    process.exit(1);
+  });
+
+  server.listen(port, '127.0.0.1', () => {
     const addr = server.address();
     writeRuntimeAuthFile(addr.port);
     console.log(`Context Anything v${PKG.version}: http://127.0.0.1:${addr.port}`);
-    console.log(`Authentication enabled. Run "node ${cliScript} token" to get your browser pairing code.`);
+    console.log(`Authentication enabled. Run "${tokenCommand ? tokenCommand(addr.port) : `node ${cliScript} token`}" to get your browser pairing code.`);
     console.log(`CLI: node ${cliScript} help`);
     console.log(`MCP stdio (project-scoped): node ${serverScript} --mcp --project <projectId> (or pass --allow-global)`);
   });
@@ -10209,6 +10230,14 @@ ctxa resume my-app --format prompt --max-chars 12000
 
 Or run from source without installing:
 
+With the npm package, start the dashboard with one command (then run `context-anything token` in a second terminal for the pairing code):
+
+```bash
+context-anything dashboard
+```
+
+From a source checkout:
+
 ```bash
 # 1. Start the authenticated local dashboard + HTTP JSON-RPC bridge
 node server.mjs
@@ -10296,6 +10325,14 @@ ctxa resume uygulamam --format prompt --max-chars 12000
 ```
 
 Veya kurulum yapmadan kaynaktan çalıştırın:
+
+npm ile kurduysanız paneli tek komutla başlatın (eşleştirme kodu için ikinci terminalde `context-anything token`):
+
+```bash
+context-anything dashboard
+```
+
+Kaynaktan çalıştırıyorsanız:
 
 ```bash
 # 1. Kimlik doğrulamalı yerel dashboard ve HTTP JSON-RPC köprüsünü başlatın
@@ -10457,6 +10494,7 @@ Please report security issues privately using GitHub's private vulnerability rep
 
 ## [0.3.0] - Context Anything
 
+- Added `context-anything dashboard` to start the local web dashboard without locating `server.mjs`.
 - Added an adaptive context strategy engine (FULL/COMPACT selection) with MCP-first targeted retrieval.
 - Added a context manifest, format parity between outputs, and canonical store safeguards; omitted decision IDs and protected checkpoints are now listed in resumes.
 - Added sealed archives with restore, isolation of corrupt checkpoints, and recorded integrity migration; trimmed evidence and task history are archived.

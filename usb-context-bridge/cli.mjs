@@ -136,6 +136,8 @@ Commands:
   platforms  [--detect] [--json]         List platforms and evidence-backed support status
   setup      [platform|rules] [--detect] [--id proj] [--global] [--allow-global] [--read-only] [--dry-run] [--apply] [--verify] [--rollback] [--remove]
   gc         <projectId> [--dry-run|--apply] [--max-keep N]
+  dashboard  [--port N] [--project id] [--read-only]
+                                         Start the local web dashboard (loopback only)
   token                                  Show current local HTTP pairing code (from 0600 runtime file)
   revoke     <projectId> --confirm       Delete local project (creates pre-revoke backup first)
   uninstall  [--confirm] [--purge-data]  Remove platform configs safely (preserves context data by default)
@@ -939,11 +941,23 @@ async function main() {
       break;
     }
 
+    case 'dashboard': {
+      const { startHttpServer } = await import('./server.mjs');
+      const defaultPort = Number(process.env.USB_CONTEXT_PORT || process.env.CONTEXT_ANYTHING_PORT || 4747);
+      startHttpServer({
+        port: flags.port === undefined ? defaultPort : Number(flags.port),
+        scopedProjectId: flags.project ? core.validateProjectId(String(flags.project)) : null,
+        readOnly: Boolean(flags['read-only']),
+        tokenCommand: (port) => (port === 4747 ? 'context-anything token' : `context-anything token --port ${port}`)
+      });
+      break;
+    }
+
     case 'token': {
       const port = Number(flags.port || process.env.USB_CONTEXT_PORT || process.env.CONTEXT_ANYTHING_PORT || 4747);
       const runtimeFile = path.join(core.getPaths().runtimeDir, `server-${port}.json`);
       if (!fs.existsSync(runtimeFile)) {
-        throw new Error(`No running server auth file found for port ${port}. Start the server first with "node server.mjs".`);
+        throw new Error(`No running server auth file found for port ${port}. Start it first with "context-anything dashboard".`);
       }
       const info = JSON.parse(readFileBounded(runtimeFile, 64 * 1024));
       if (asJson) return out({ port, pairingCode: info.pairingCode, expiresAt: info.pairingExpiresAt }, true);

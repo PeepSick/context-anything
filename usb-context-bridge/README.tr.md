@@ -33,6 +33,14 @@ ctxa resume uygulamam --format prompt --max-chars 12000
 
 Veya kurulum yapmadan kaynaktan çalıştırın:
 
+npm ile kurduysanız paneli tek komutla başlatın (eşleştirme kodu için ikinci terminalde `context-anything token`):
+
+```bash
+context-anything dashboard
+```
+
+Kaynaktan çalıştırıyorsanız:
+
 ```bash
 # 1. Kimlik doğrulamalı yerel dashboard ve HTTP JSON-RPC köprüsünü başlatın
 node server.mjs

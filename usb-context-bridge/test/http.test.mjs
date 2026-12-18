@@ -4,6 +4,8 @@ import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawn, execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 function rawHttpGet(port, reqPath, headers = {}) {
   return new Promise((resolve, reject) => {
@@ -129,6 +131,35 @@ test('http: Host validation, Origin/CSRF protection, auth pairing, Bearer auth, 
     assert.equal(afterLogout.status, 401);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('cli: dashboard command serves the local dashboard and pairs with the token command', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'usb-dash-'));
+  const env = { ...process.env, USB_CONTEXT_DIR: dataDir };
+  const cli = fileURLToPath(new URL('../cli.mjs', import.meta.url));
+  const child = spawn(process.execPath, [cli, 'dashboard', '--port=0'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    const output = await new Promise((resolve, reject) => {
+      let text = '';
+      const timer = setTimeout(() => reject(new Error('dashboard did not start: ' + text)), 15000);
+      child.stdout.on('data', (c) => {
+        text += c.toString();
+        if (text.includes('pairing code')) { clearTimeout(timer); resolve(text); }
+      });
+      child.on('exit', (code) => { clearTimeout(timer); reject(new Error('dashboard exited ' + code + ': ' + text)); });
+    });
+    const port = Number(output.match(/127\.0\.0\.1:(\d+)/)[1]);
+    assert.match(output, new RegExp('context-anything token --port ' + port));
+    const health = await rawHttpGet(port, '/api/health');
+    assert.equal(health.status, 200);
+    const token = execFileSync(process.execPath, [cli, 'token', '--port', String(port), '--json'], { env, encoding: 'utf8' });
+    assert.match(token, /pairingCode/);
+  } finally {
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    child.kill();
+    await exited;
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
