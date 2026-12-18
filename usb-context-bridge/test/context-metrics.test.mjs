@@ -44,10 +44,10 @@ test('context metrics: estimates both sides with the same approxTokens method an
   assert.match(m.measurementMethod, /no model tokenizer/i);
   const line = formatContextMetricsLine(m, 'handoff');
   assert.match(line, /^Context: ~1,000 tokens → handoff ~200 tokens \(80% reduction\)/);
-  assert.ok(line.includes('Estimated Tokens Saved: ~800 tokens'));
+  assert.ok(line.includes('Estimated size reduction: ~800 tokens'));
   assert.ok(!line.includes('(context grew)'));
   assert.ok(!line.includes('(-80%)'));
-  assert.ok(line.includes('Saved: ~800 tokens'));
+  assert.ok(line.includes('reduction: ~800 tokens'));
   assert.ok(line.includes('Size: 3.9 KB → 0.8 KB'));
   assert.ok(line.includes('Estimated'));
   assert.ok(line.includes('Target model: model-agnostic'));
@@ -78,16 +78,16 @@ test('context metrics: negative savings are preserved, never hidden or clamped',
   assert.ok(m.reductionPercentage < 0);
   const line = formatContextMetricsLine(m, 'compact');
   assert.ok(line.includes('% increase'), `negative reduction should show increase: ${line}`);
-  assert.ok(line.includes('Estimated Tokens Saved: ~-'), `negative saved tokens must stay visible: ${line}`);
+  assert.ok(line.includes('Estimated size reduction: ~-'), `negative saved tokens must stay visible: ${line}`);
   assert.ok(line.includes('(context grew)'), `negative saved tokens must match dashboard wording: ${line}`);
-  assert.ok(line.includes('Saved: ~-'), `negative saved tokens must be shown: ${line}`);
+  assert.ok(line.includes('reduction: ~-'), `negative saved tokens must be shown: ${line}`);
   const exactLine = formatContextMetricsLine({ ...m, measurementType: 'Exact' }, 'compact');
-  assert.ok(exactLine.includes('Tokens Saved: ~-'));
+  assert.ok(exactLine.includes('Size reduction: ~-'));
   assert.ok(exactLine.includes('(context grew)'));
   const wrapped = withContextMetrics({ format: 'prompt', content: 'x' }, m);
   assert.equal(wrapped.tokensSaved, m.tokensSaved);
   assert.equal(wrapped.reductionPercentage, m.reductionPercentage);
-  assert.ok(wrapped.metricsSummary.includes('Estimated Tokens Saved: ~-'));
+  assert.ok(wrapped.metricsSummary.includes('Estimated size reduction: ~-'));
   assert.ok(wrapped.metricsSummary.includes('(context grew)'));
   assert.ok(!wrapped.metricsSummary.includes('% reduction'));
 });
@@ -130,13 +130,13 @@ test('context metrics: project transfer uses full project JSON as original and r
 
   // Exact measurement keeps the plain 'Tokens Saved' label; JSON field names/values stay unchanged.
   const exactLine = formatContextMetricsLine({ ...m, measurementType: 'Exact' }, 'handoff');
-  assert.ok(exactLine.includes('| Tokens Saved: ~'));
-  assert.ok(!exactLine.includes('Estimated Tokens Saved'));
+  assert.ok(exactLine.includes('| Size reduction: ~'));
+  assert.ok(!exactLine.includes('Estimated size reduction'));
   const wrapped = withContextMetrics({ format: 'prompt', content: 'x' }, m);
   assert.equal(wrapped.tokensSaved, m.tokensSaved);
   assert.equal(wrapped.reductionPercentage, m.reductionPercentage);
   assert.ok(wrapped.metricsSummary.includes(`${m.reductionPercentage}% reduction`));
-  assert.ok(wrapped.metricsSummary.includes('Estimated Tokens Saved'));
+  assert.ok(wrapped.metricsSummary.includes('Estimated size reduction'));
 });
 
 test('CLI: handoff, compact, and checkpoint emit metrics human line and --json fields', async () => {
@@ -158,7 +158,7 @@ test('CLI: handoff, compact, and checkpoint emit metrics human line and --json f
     const h = run(['handoff', 'metrics-app', '--to', 'manual', '--out', handoffFile]);
     assert.equal(h.status, 0, h.stderr);
     assert.match(h.stdout, /Context: ~[\d,]+ tokens → handoff ~[\d,]+ tokens \(\d+(?:\.\d+)?% reduction\)/);
-    assert.ok(h.stdout.includes('Estimated Tokens Saved'));
+    assert.ok(h.stdout.includes('Estimated size reduction'));
     assert.ok(h.stdout.includes('Estimated'));
     assert.ok(fs.existsSync(handoffFile));
     const hj = run(['handoff', 'metrics-app', '--to', 'manual', '--out', handoffFile, '--force', '--json']);
@@ -225,13 +225,13 @@ test('MCP and HTTP: resume/export/checkpoint/state responses carry context metri
     for (const f of REQUIRED_FIELDS) assert.ok(f in resume, `mcp resume missing ${f}`);
     for (const f of REQUIRED_FIELDS) assert.ok(f in resume.contextMetrics, `mcp resume contextMetrics missing ${f}`);
     assert.equal(resume.measurementType, 'Estimated');
-    assert.ok(resume.metricsSummary.includes('Estimated Tokens Saved'));
+    assert.ok(resume.metricsSummary.includes('Estimated size reduction'));
     assert.match(resume.metricsSummary, /\(\d+(?:\.\d+)?% reduction\)/);
 
     const cp = executor.executeMcpTool('usb_context_checkpoint', { projectId: 'mcp-metrics', sourceAgent: 'test', summary: 'MCP checkpoint' });
     assert.ok(cp.checkpointId);
     for (const f of REQUIRED_FIELDS) assert.ok(f in cp, `mcp checkpoint missing ${f}`);
-    assert.ok(cp.metricsSummary.includes('Estimated Tokens Saved'));
+    assert.ok(cp.metricsSummary.includes('Estimated size reduction'));
 
     const exp = executor.executeMcpTool('usb_context_export', { projectId: 'mcp-metrics', format: 'json' });
     assert.ok(exp.package || exp.packageId);

@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.1]
+
+### Fixed
+- Repeated options such as `--done a --done b` are all applied; before, only the last one was kept.
+- Unknown options, missing values, non-numeric numbers, repeated single-value options and a `task` call with nothing to change now fail with an error instead of reporting success. **Scripts that relied on options being silently ignored will now fail.**
+- A folder without Git reports `NO_GIT` with a plain verification warning instead of `WORKSPACE_MISMATCH` and a raw `git` error. A project that had a Git baseline and lost it still reports `WORKSPACE_MISMATCH`.
+- A merge import keeps open questions and existing item IDs.
+- `checkpoint --done` removes the matching pending item, as `task --done` does.
+
+### Added
+- Pending items have stable IDs (`P-xxxxxxxx`) shown by `status`, `task` and resume output; close them with `task --done-id <id>`. An ID is assigned when the item is created and stays the same when the line is edited or moved in the dashboard. If lines are added or removed at the same spot in the same save, the edited line cannot be told apart and gets a new ID. 0.3.0 records need no migration.
+- Open questions: `task --question "..."`, then `--close-question <id> --answer "..."`. Also available through `usb_context_update_task`.
+
+### Changed
+- The size estimate is labelled "Estimated size reduction" and is no longer presented as tokens saved. The dashboard shows "Measured Token Savings: Not measured" separately, and JSON metrics add `measuredTokensSaved: null` (existing fields are unchanged).
+
 ## [0.3.0] - Context Anything
 
 - Preflight notes now warn about `REMOTE_BEHIND` (as of the last fetch) or `REMOTE_STATUS: UNKNOWN`, `DIRTY_WORKTREE` and `TEST_STATUS: REVERIFICATION_REQUIRED` without changing the status.

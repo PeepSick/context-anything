@@ -27,7 +27,7 @@ test('cli: end-to-end lifecycle, watch initial/--once checkpoint counts & single
   try {
     const doc = JSON.parse(runCli(['doctor', '--json'], env));
     assert.equal(doc.ok, true);
-    assert.equal(doc.version, '0.3.0');
+    assert.equal(doc.version, '0.3.1');
 
     runCli(['init', '--id', 'cli-app', '--name', 'CLI App', '--repo', tmp, '--stack', 'Node.js'], env);
     // Duplicate init exits with conflict code 3
