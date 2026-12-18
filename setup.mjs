@@ -319,7 +319,7 @@ if (isDirect) {
   "README.tr.md": "45702012210a53e19548b88454ea3d386cc5c699d88a92f4342248ce62353b53",
   "USAGE.md": "fbcdac6793f0aca96ccb6cce979ed9ef77e58446ae832c8159d4b8461b58b9a0",
   "SECURITY.md": "af3d0688959e686570fbeb9a143439f3090e16fb5c61d1ae47aa76aa7b11634d",
-  "CHANGELOG.md": "719f1a36ab8a3b6624f7bcc9ddb2826289ed7cebb029c5ae47ca17d9d8627f1b",
+  "CHANGELOG.md": "797c408c212a9975dcca2592413b215d59061e6b6f57e6d29da2eebb7e451124",
   "PLATFORMS.md": "2877006fab0c007fa86a4983873d6ae8cd1100f5e4786a2d20e63ef650eaa11b",
   "THREAT_MODEL.md": "ac161e79093344949f4adc71be329e31e1c93affb0fbb74e3a08da1456d90f61",
   "RECOVERY.md": "1a3979bd087ef61d93c606a7f6ed653833c48672dc53a14be522a97c49c298d5",
@@ -10435,8 +10435,16 @@ Please report security issues privately using GitHub's private vulnerability rep
 ===FILE: CHANGELOG.md===
 # Changelog
 
-## [Unreleased] - Context Anything rebrand
+## [0.3.0] - Context Anything
 
+- Added an adaptive context strategy engine (FULL/COMPACT selection) with MCP-first targeted retrieval.
+- Added a context manifest, format parity between outputs, and canonical store safeguards; omitted decision IDs and protected checkpoints are now listed in resumes.
+- Added sealed archives with restore, isolation of corrupt checkpoints, and recorded integrity migration; trimmed evidence and task history are archived.
+- Protected original project data from unsafe output paths, retention loss and oversized writes; `--force` is required to overwrite an existing output file.
+- Inline decisions are framed as untrusted data, secret-bearing contract records are blocked, and instruction overrides are rejected.
+- Explicit `--max-chars` is now enforced for FULL markdown/JSON resume and export.
+- Added local context transfer metrics to the CLI, MCP and dashboard (estimated token counts).
+- Added context fidelity and regression test suites and local release gate tools.
 - Fixed compact output so protected context (critical/pinned decisions, approval rules, required approvals, objective, acceptance criteria, blockers, failed verifications, protected checkpoints) is never silently truncated; protected context that does not fit now returns `BUDGET_INSUFFICIENT`. Compact output now includes acceptance criteria and required approvals.
 - Renamed the standalone product from USB Context Bridge to Context Anything (`Switch Anything. Continue Everything.`).
 - Updated npm package metadata to `@peepsick/context-anything` and added `context-anything` (primary), `ctxa` (short alias), and `usb-ctx` (backward-compatible) CLI binaries.
@@ -10444,7 +10452,7 @@ Please report security issues privately using GitHub's private vulnerability rep
 - Changed the single-file installer default extraction directory to `context-anything/`; legacy checkouts can still be upgraded with `--dir usb-context-bridge --upgrade`.
 - Added English-first README, Turkish README documentation, and updated docs, issue templates and repository links to `PeepSick/context-anything`.
 
-## [0.3.0] — Hardening & Release Qualification
+## [0.3.0-rc] — Hardening & Release Qualification
 
 ### Security (P0)
 - Fixed single-file `setup.mjs` marker detection, added SHA-256 manifest verification, temp staging directory, traversal/symlink/duplicate checks, and safe ZIP handling.

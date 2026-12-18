@@ -1,7 +1,15 @@
 # Changelog
 
-## [Unreleased] - Context Anything rebrand
+## [0.3.0] - Context Anything
 
+- Added an adaptive context strategy engine (FULL/COMPACT selection) with MCP-first targeted retrieval.
+- Added a context manifest, format parity between outputs, and canonical store safeguards; omitted decision IDs and protected checkpoints are now listed in resumes.
+- Added sealed archives with restore, isolation of corrupt checkpoints, and recorded integrity migration; trimmed evidence and task history are archived.
+- Protected original project data from unsafe output paths, retention loss and oversized writes; `--force` is required to overwrite an existing output file.
+- Inline decisions are framed as untrusted data, secret-bearing contract records are blocked, and instruction overrides are rejected.
+- Explicit `--max-chars` is now enforced for FULL markdown/JSON resume and export.
+- Added local context transfer metrics to the CLI, MCP and dashboard (estimated token counts).
+- Added context fidelity and regression test suites and local release gate tools.
 - Fixed compact output so protected context (critical/pinned decisions, approval rules, required approvals, objective, acceptance criteria, blockers, failed verifications, protected checkpoints) is never silently truncated; protected context that does not fit now returns `BUDGET_INSUFFICIENT`. Compact output now includes acceptance criteria and required approvals.
 - Renamed the standalone product from USB Context Bridge to Context Anything (`Switch Anything. Continue Everything.`).
 - Updated npm package metadata to `@peepsick/context-anything` and added `context-anything` (primary), `ctxa` (short alias), and `usb-ctx` (backward-compatible) CLI binaries.
@@ -9,7 +17,7 @@
 - Changed the single-file installer default extraction directory to `context-anything/`; legacy checkouts can still be upgraded with `--dir usb-context-bridge --upgrade`.
 - Added English-first README, Turkish README documentation, and updated docs, issue templates and repository links to `PeepSick/context-anything`.
 
-## [0.3.0] — Hardening & Release Qualification
+## [0.3.0-rc] — Hardening & Release Qualification
 
 ### Security (P0)
 - Fixed single-file `setup.mjs` marker detection, added SHA-256 manifest verification, temp staging directory, traversal/symlink/duplicate checks, and safe ZIP handling.
