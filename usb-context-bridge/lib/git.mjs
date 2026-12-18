@@ -273,7 +273,7 @@ export function reconcileProjectState(project, { timeoutMs = DEFAULT_GIT_TIMEOUT
     } else {
       status = 'WORKSPACE_MISMATCH';
     }
-    notes.push(`Local Git repository could not be verified: ${liveGit.reason}`);
+    notes.push('Local Git repository could not be verified; workspace checks are limited.');
     return { projectId: project.projectId, status, notes, latestCheckpoint: latestCp ? summarizeCp(latestCp) : null, liveGit };
   }
 

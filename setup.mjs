@@ -310,7 +310,7 @@ if (isDirect) {
   "lib/security.mjs": "14369deb4c2bfec3b15ff6c0d07506d9a3907745ac3cc21f4088bc3625b8529b",
   "lib/lock.mjs": "a84e678ef6d58e7b2967f2e71ad50d3a657c7cc24c86a94c4f9e037d74f559bf",
   "lib/schema.mjs": "487e7810b7742ee52518ba2b1c9ee56da245d8033f30856a840d724e19dd4ddd",
-  "lib/git.mjs": "27c9e149eca8cbcef0fa8a74df2bfd85999c3ba1926b86f4c5538edf8ec28cbe",
+  "lib/git.mjs": "eef44264ea02fa200b078cbe9d962f9a4d92b74a51185d18236842c1bb654f36",
   "lib/compaction.mjs": "cc97637973d30aaff60f35155470e6fb70f0e0c2c2c38a3c23747329ffa0d364",
   "lib/context-metrics.mjs": "b39775fd480ff936a54bddf19df1c6daf7184302261982743418124fd5490ca5",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
@@ -8404,7 +8404,7 @@ export function reconcileProjectState(project, { timeoutMs = DEFAULT_GIT_TIMEOUT
     } else {
       status = 'WORKSPACE_MISMATCH';
     }
-    notes.push(`Local Git repository could not be verified: ${liveGit.reason}`);
+    notes.push('Local Git repository could not be verified; workspace checks are limited.');
     return { projectId: project.projectId, status, notes, latestCheckpoint: latestCp ? summarizeCp(latestCp) : null, liveGit };
   }
 

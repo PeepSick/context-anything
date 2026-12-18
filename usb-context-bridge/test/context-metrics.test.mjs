@@ -141,8 +141,10 @@ test('context metrics: project transfer uses full project JSON as original and r
 
 test('CLI: handoff, compact, and checkpoint emit metrics human line and --json fields', async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctxa-metrics-'));
+  const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ctxa-metrics-ws-'));
   const env = { ...process.env, USB_CONTEXT_DIR: dataDir };
-  const run = (args) => spawnSync(process.execPath, [path.join(ROOT, 'cli.mjs'), ...args], { env, encoding: 'utf8' });
+  // Run from a git-less workspace so the 4000-char budget is tested in both repository and installed/non-git contexts.
+  const run = (args) => spawnSync(process.execPath, [path.join(ROOT, 'cli.mjs'), ...args], { env, encoding: 'utf8', cwd: workspaceDir });
   try {
     assert.equal(run(['init', '--id', 'metrics-app', '--name', 'Metrics App']).status, 0);
     assert.equal(run(['task', 'metrics-app', '--objective', 'Measure context transfers', '--next', 'Run tests']).status, 0);
@@ -200,6 +202,7 @@ test('CLI: handoff, compact, and checkpoint emit metrics human line and --json f
     assert.ok(rJson.package && rJson.reconciliation);
   } finally {
     fs.rmSync(dataDir, { recursive: true, force: true });
+    fs.rmSync(workspaceDir, { recursive: true, force: true });
     if (typeof handoffDir !== 'undefined') fs.rmSync(handoffDir, { recursive: true, force: true });
   }
 });
