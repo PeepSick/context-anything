@@ -125,14 +125,17 @@ export function inspectGitRepo(repoPath, {
     }
     const repoIdentity = sha256Text(remoteUrl || path.basename(repoRoot)).slice(0, 24);
 
-    const branchRaw = runGit(repoPath, ['rev-parse', '--abbrev-ref', 'HEAD'], timeoutMs).trim();
-    const detachedHead = branchRaw === 'HEAD';
+    // A repository with no commits yet has no HEAD to resolve, but its branch name is known.
     let commitSha = '';
     try {
-      commitSha = runGit(repoPath, ['rev-parse', 'HEAD'], timeoutMs).trim();
+      commitSha = runGit(repoPath, ['rev-parse', '--verify', 'HEAD'], timeoutMs).trim();
     } catch {
       commitSha = 'UNBORN_HEAD';
     }
+    const branchRaw = commitSha === 'UNBORN_HEAD'
+      ? runGit(repoPath, ['symbolic-ref', '--short', 'HEAD'], timeoutMs).trim()
+      : runGit(repoPath, ['rev-parse', '--abbrev-ref', 'HEAD'], timeoutMs).trim();
+    const detachedHead = branchRaw === 'HEAD';
 
     const statusRaw = runGit(repoPath, ['status', '--porcelain=v1'], timeoutMs).trimEnd();
     const statusLines = statusRaw ? statusRaw.split(/\r?\n/).filter(Boolean) : [];
@@ -345,6 +348,9 @@ export function reconcileProjectState(project, { timeoutMs = DEFAULT_GIT_TIMEOUT
     status = 'STALE_CONTEXT';
   } else if (hasWorktreeChange) {
     status = 'WORKTREE_CHANGED';
+  } else if (liveGit.commitSha === 'UNBORN_HEAD') {
+    status = 'READY_WITH_LIMITATIONS';
+    notes.push('NO_COMMITS: make a first commit to verify changes.');
   } else if (liveGit.detachedHead) {
     status = 'READY_WITH_LIMITATIONS';
     notes.push('Repository is in detached HEAD state.');

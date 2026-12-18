@@ -94,7 +94,7 @@ node cli.mjs doctor
 
 Kurulum standalone bir `context-anything/` klasörü oluşturur. Mevcut eski kurulumlar için yükseltme yolunu seçmeden önce [yükseltme ve kurtarma notlarına](./usb-context-bridge/RECOVERY.md) bakın.
 
-> **Paket:** npm’de [`@peepsick/context-anything`](https://www.npmjs.com/package/@peepsick/context-anything) (v0.3.1). CLI, geriye dönük uyumlu `usb-ctx` komutunun yanında `context-anything` / `ctxa` takma adlarını sağlar.
+> **Paket:** npm’de [`@peepsick/context-anything`](https://www.npmjs.com/package/@peepsick/context-anything) (v0.3.2). CLI, geriye dönük uyumlu `usb-ctx` komutunun yanında `context-anything` / `ctxa` takma adlarını sağlar.
 
 ## Nasıl çalışır
 

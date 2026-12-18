@@ -212,3 +212,19 @@ test('0.3.1: importing a package keeps open questions and IDs', async () => {
     w.done();
   }
 });
+
+test('0.3.2: a repository with no commits is not a workspace mismatch', () => {
+  const w = workspace('unborn');
+  try {
+    const git = (...args) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: w.repo, stdio: 'ignore' });
+    git('init', '-q');
+    w.run('checkpoint', 'p', '--next', 'x');
+    const before = w.run('resume', 'p', '--format', 'prompt');
+    assert.match(before, /PREFLIGHT: READY_WITH_LIMITATIONS/);
+    assert.match(before, /NO_COMMITS/);
+    git('commit', '-q', '--allow-empty', '-m', 'first');
+    assert.match(w.run('resume', 'p', '--format', 'prompt'), /PREFLIGHT: STALE_CONTEXT/);
+  } finally {
+    w.done();
+  }
+});
