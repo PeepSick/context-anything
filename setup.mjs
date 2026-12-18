@@ -311,7 +311,7 @@ if (isDirect) {
   "lib/lock.mjs": "a84e678ef6d58e7b2967f2e71ad50d3a657c7cc24c86a94c4f9e037d74f559bf",
   "lib/schema.mjs": "487e7810b7742ee52518ba2b1c9ee56da245d8033f30856a840d724e19dd4ddd",
   "lib/git.mjs": "27c9e149eca8cbcef0fa8a74df2bfd85999c3ba1926b86f4c5538edf8ec28cbe",
-  "lib/compaction.mjs": "be17e9e8679cd73c930f77a89a976685f139e7d7a481a47c9a0b262b0eda1ee9",
+  "lib/compaction.mjs": "9a6425bfb230bf4397ee75a6272c54adf88b85b592710a5ec03e52a840be9901",
   "lib/context-metrics.mjs": "b39775fd480ff936a54bddf19df1c6daf7184302261982743418124fd5490ca5",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
@@ -8491,7 +8491,7 @@ function summarizeCp(cp) {
 import { assertNoSecrets } from './security.mjs';
 
 const CONTRACT_SIGNAL_RE = /(output format|format detail|pipeline contract|suffix|prefix|query key|required format|contract)/i;
-const RETRIEVAL_DIRECTIVE = 'RETRIEVAL MODE: Only protected/minimal context is included. Primary retrieval path (MCP): call usb_context_get {projectId, recordId} with a manifest ID. Use CLI only if MCP is unavailable: context-anything status <projectId> --record <recordId> --json.';
+const RETRIEVAL_DIRECTIVE = 'RETRIEVAL MODE: Only protected/minimal context is included. Fetch omitted records with the usb_context_get MCP tool {projectId, recordId}. If the MCP tool schema is deferred, discover it first with ToolSearch (select:mcp__usb-context-bridge__usb_context_get), then call it. The context-anything CLI is optional and may not be installed; use it only as a fallback when MCP is unavailable, and do not guess omitted contract records if retrieval is unavailable.';
 const CONTRACT_RULE_INTERPRETATION = 'CONTRACT RULE INTERPRETATION: apply included contract decisions exactly; count each distinct changed value/span once even if multiple patterns match the same span, unless a decision states otherwise.';
 
 function matchesContractSignal(decision) {
@@ -8755,7 +8755,7 @@ function buildDecisionManifestEntry(decision) {
     kind: 'decision',
     title: truncateInline(decision.summary, 70),
     relevance: 'normal:budget',
-    retrieval: 'usb_context_get+cli'
+    retrieval: 'usb_context_get'
   };
 }
 
@@ -8810,7 +8810,7 @@ function buildDetailCandidates(project) {
       kind: def.kind,
       title: truncateInline(def.title, 70),
       relevance: 'low:budget',
-      retrieval: 'usb_context_get+cli'
+      retrieval: 'usb_context_get'
     }
   }));
 }
@@ -8827,9 +8827,12 @@ function buildContextManifestObject(project, { budget, omittedDecisionEntries, o
     protectedPolicy: 'protected always included; never retrieval-only',
     retrieval: {
       mcp: 'usb_context_get',
+      primary: 'mcp',
+      toolDiscovery: 'ToolSearch (select:mcp__usb-context-bridge__usb_context_get)',
       cli: `context-anything status ${projectId} --json`,
-      record: 'usb_context_get recordId | status --record',
-      entry: 'usb_context_get+cli'
+      cliRole: 'optional fallback only; may not be installed',
+      record: 'usb_context_get recordId (discover with ToolSearch if deferred) | optional CLI status --record',
+      entry: 'usb_context_get'
     },
     relevancePolicy: {
       'normal:budget': 'decision omitted for budget; priority normal',
@@ -8934,7 +8937,7 @@ function planCompactPrompt(project, reconciliation, { maxChars = 12000, strategy
         const idList = previewIds.length
           ? `${previewIds.join(', ')}${rest > 0 ? `, +${rest} more` : ''}`
           : 'IDs unavailable';
-        idNote = ` Omitted decision IDs: ${idList}. Primary retrieval: usb_context_get (MCP); fallback if MCP is unavailable: context-anything status ${projectId} --json (CLI).`;
+        idNote = ` Omitted decision IDs: ${idList}. Primary retrieval: usb_context_get (MCP; if deferred use ToolSearch select:mcp__usb-context-bridge__usb_context_get). Optional CLI fallback if MCP is unavailable: context-anything status ${projectId} --json (may not be installed).`;
       }
       out.push(`[BUDGET WARNING: Compacted ${parts.join(' and ')} to fit ${budget} chars (~${approxTokens(budget)} approx tokens). Protected preserved.${idNote}]`);
     }
@@ -9082,7 +9085,7 @@ export function searchProjectContext(project, query) {
 // ---------------------------------------------------------------------------
 
 export const ADAPTIVE_MODEL = {
-  version: 'adaptive-v1-2026-12-18',
+  version: 'adaptive-v1-2026-12-18.2',
   source: 'CONTEXT-ANYTHING-BENCHMARK.md',
   measured: {
     fixedFloorFullTokens: 38510,
@@ -9094,6 +9097,8 @@ export const ADAPTIVE_MODEL = {
     manifestTokensPerSkippedRecord: 77,
     fullRecordRetrievalTokensSmall: 18499,
     fullRecordRetrievalBreakevenSmall: 20900,
+    smallFullThresholdChars: 50000,
+    largeFullThresholdChars: 150000,
     defaultManifestBudgetChars: 12000
   },
   assumptionsUnverified: [
@@ -9306,7 +9311,8 @@ export function selectAdaptiveStrategy(project, reconciliation, {
   const fullFitsTarget = usableTarget === null ? true : fullChars <= usableTarget;
   const fullFitsExplicitBudget = !explicitBudget || fullChars <= maxChars;
   const fullTokensEst = Math.ceil(fullChars / ADAPTIVE_MODEL.measured.jsonCharsPerToken);
-  const LARGE_FULL_CHARS = 150000; // measured large fixture 263k chars; sweep 50K+ fixtures 192k+ chars
+  const SMALL_FULL_CHARS = ADAPTIVE_MODEL.measured.smallFullThresholdChars || 50000; // 10K sweep FULL ~34k chars; B warm winner, cold tie
+  const LARGE_FULL_CHARS = ADAPTIVE_MODEL.measured.largeFullThresholdChars || 150000; // 25K COMPACT ~93k; 50K+ sweep fixtures 192k+ chars
 
   let selected;
   let reasonCode;
@@ -9319,6 +9325,10 @@ export function selectAdaptiveStrategy(project, reconciliation, {
     selected = 'full';
     reasonCode = 'NO_RECORDS_OMITTED';
     reason = 'No non-critical records would be omitted; FULL avoids manifest overhead.';
+  } else if (contractSignal && fullChars <= SMALL_FULL_CHARS && fullFitsTarget && fullFitsExplicitBudget) {
+    selected = 'full';
+    reasonCode = 'FULL_AVOIDS_RETRIEVAL_OVERHEAD';
+    reason = 'Contract-signal project is already small and FULL fits; avoids manifest/retrieval and extra-turn overhead.';
   } else if (fullChars > LARGE_FULL_CHARS && retrievalAvailable !== false && retrievalFeasible && omitted.length > 0) {
     selected = 'retrieval';
     reasonCode = 'RETRIEVAL_TARGETED_LARGE';

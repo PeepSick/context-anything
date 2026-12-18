@@ -91,6 +91,10 @@ test('context manifest: skipped records carry id, title, relevance, and MCP+CLI 
     assert.equal(manifest.protectedIncluded, true);
     assert.match(manifest.protectedPolicy, /always included.*never retrieval-only/i);
     assert.equal(manifest.retrieval.mcp, 'usb_context_get');
+    assert.equal(manifest.retrieval.primary, 'mcp');
+    assert.equal(manifest.retrieval.entry, 'usb_context_get');
+    assert.match(manifest.retrieval.toolDiscovery, /ToolSearch.*usb_context_get/);
+    assert.match(manifest.retrieval.cliRole, /optional fallback.*may not be installed/i);
     assert.equal(manifest.retrieval.cli, 'context-anything status manifest-app --json');
     assert.ok(Array.isArray(manifest.skipped));
     assert.ok(manifest.skipped.some((entry) => entry.kind === 'decision'), 'manifest must list skipped decisions');
@@ -105,7 +109,7 @@ test('context manifest: skipped records carry id, title, relevance, and MCP+CLI 
       assert.ok(entry.id, 'skipped entry needs an id');
       assert.ok(entry.title && entry.title.length > 0 && entry.title.length <= 72, `skipped entry ${entry.id} needs a compact topic/title`);
       assert.ok(['normal:budget', 'low:budget'].includes(entry.relevance), `entry ${entry.id} relevance code`);
-      assert.ok(entry.retrieval === 'usb_context_get+cli', `entry ${entry.id} needs MCP+CLI retrieval reference`);
+      assert.ok(entry.retrieval === 'usb_context_get', `entry ${entry.id} needs MCP retrieval reference`);
     }
     // Contract-signal decisions are always inline; routine decisions remain discoverable via the manifest.
     assert.ok(prompt.includes('[DEC-002]') && prompt.includes('Output format contract: redactions=<n> and token= query key'), 'contract decision must be inline');
@@ -157,7 +161,7 @@ test('context manifest: skipped records carry id, title, relevance, and MCP+CLI 
     for (const entry of parsed.manifest.skipped) {
       assert.ok(entry.id && entry.title && entry.relevance && entry.retrieval);
       assert.ok(['normal:budget', 'low:budget'].includes(entry.relevance));
-      assert.equal(entry.retrieval, 'usb_context_get+cli');
+      assert.equal(entry.retrieval, 'usb_context_get');
     }
     assert.ok(parsed.package.checkpoints.some((cp) => cp.checkpointId === protectedCp.checkpointId));
   } finally {

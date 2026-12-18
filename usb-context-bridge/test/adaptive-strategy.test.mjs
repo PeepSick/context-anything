@@ -57,8 +57,8 @@ test('adaptive: deterministic AUTO selects FULL/COMPACT/RETRIEVAL from measured 
     assert.ok(promptC.text.includes('PROTECTED-CRITICAL-compact-proj'));
     assert.ok(promptC.manifest.skipped.every((e) => !String(e.id).includes('DEC-001')));
 
-    // Contract-like record in a small project: COMPACT is far smaller than FULL and the
-    // contract decision is included inline instead of forcing a full record or retrieval luck.
+    // Contract-like record in a small project: FULL is already small and fits, so it avoids
+    // manifest/retrieval overhead; explicit RETRIEVAL still carries the contract decision inline.
     makeBase('contract-proj');
     for (let i = 0; i < 8; i++) {
       core.recordDecision('contract-proj', {
@@ -69,16 +69,16 @@ test('adaptive: deterministic AUTO selects FULL/COMPACT/RETRIEVAL from measured 
     const fullProject = core.loadProject('contract-proj');
     const fullRec = core.reconcileProject('contract-proj');
     const autoF = core.selectAdaptiveStrategy(fullProject, fullRec, { strategy: 'auto' });
-    assert.equal(autoF.selected, 'compact');
-    assert.equal(autoF.reasonCode, 'COMPACT_OVERHEAD_LOWER');
+    assert.equal(autoF.selected, 'full');
+    assert.equal(autoF.reasonCode, 'FULL_AVOIDS_RETRIEVAL_OVERHEAD');
     assert.equal(autoF.inputs.contractDecisionCount, 1);
-    assert.ok(autoF.inputs.compactSavingsChars > 0);
+    assert.ok(autoF.inputs.fullChars <= 50000);
     const promptF = core.formatAdaptiveResume(fullProject, fullRec, { format: 'prompt', strategy: 'auto' });
-    assert.ok(promptF.text.startsWith('[CONTEXT ANYTHING - HANDOFF'));
-    assert.ok(promptF.text.includes('Output format contract: redactions=<n> token= query keys'));
-    assert.ok(!promptF.text.includes('STRATEGY: FULL'));
-    assert.equal(promptF.manifest.strategy, 'compact');
-    assert.ok(!promptF.manifest.skipped.some((e) => e.id === 'DEC-004'), 'contract decision must be inline, never skipped');
+    assert.ok(promptF.text.startsWith('[CONTEXT ANYTHING - FULL]'));
+    assert.ok(promptF.text.includes('redactions=<n> token= query keys'));
+    assert.ok(promptF.text.includes('STRATEGY: FULL'));
+    assert.deepEqual(promptF.manifest.skipped, []);
+    assert.equal(promptF.manifest.strategy, 'full');
     // Determinism: same input/flags -> identical strategy and byte-identical text.
     const promptF2 = core.formatAdaptiveResume(fullProject, fullRec, { format: 'prompt', strategy: 'auto' });
     assert.equal(promptF2.text, promptF.text);
@@ -93,11 +93,18 @@ test('adaptive: deterministic AUTO selects FULL/COMPACT/RETRIEVAL from measured 
     assert.ok(retPrompt.text.includes('DEC-') && retPrompt.text.includes('recordId'));
     assert.ok(retPrompt.text.includes('[DEC-004]') && retPrompt.text.includes('redactions=<n> token= query keys'));
     assert.ok(retPrompt.manifest.skipped.length >= 7);
-    assert.ok(retPrompt.manifest.skipped.every((e) => e.id && e.title && e.relevance && e.retrieval));
+    assert.ok(retPrompt.manifest.skipped.every((e) => e.id && e.title && e.relevance && e.retrieval === 'usb_context_get'));
     assert.ok(!retPrompt.manifest.skipped.some((e) => e.id === 'DEC-001' || e.id === 'DEC-004'));
-    assert.ok(retPrompt.text.includes('Primary retrieval path (MCP)'));
-    assert.ok(retPrompt.text.includes('Use CLI only if MCP is unavailable'));
-    assert.ok(retPrompt.text.indexOf('Primary retrieval path (MCP)') < retPrompt.text.indexOf('Use CLI only if MCP is unavailable'));
+    assert.ok(retPrompt.text.includes('Fetch omitted records with the usb_context_get MCP tool {projectId, recordId}'));
+    assert.ok(retPrompt.text.includes('discover it first with ToolSearch (select:mcp__usb-context-bridge__usb_context_get)'));
+    assert.ok(retPrompt.text.includes('The context-anything CLI is optional and may not be installed'));
+    assert.ok(retPrompt.text.includes('use it only as a fallback when MCP is unavailable'));
+    assert.ok(retPrompt.text.includes('do not guess omitted contract records if retrieval is unavailable'));
+    assert.ok(retPrompt.text.indexOf('usb_context_get MCP tool') < retPrompt.text.indexOf('context-anything CLI is optional'), 'MCP must precede CLI fallback');
+    assert.equal(retPrompt.manifest.retrieval.primary, 'mcp');
+    assert.equal(retPrompt.manifest.retrieval.entry, 'usb_context_get');
+    assert.match(retPrompt.manifest.retrieval.toolDiscovery, /ToolSearch.*usb_context_get/);
+    assert.match(retPrompt.manifest.retrieval.cliRole, /optional fallback.*may not be installed/i);
 
     // Explicit maxChars that cannot fit protected + manifest fails closed; no output/state change.
     assert.throws(
@@ -114,10 +121,10 @@ test('adaptive: deterministic AUTO selects FULL/COMPACT/RETRIEVAL from measured 
     const jsonRes = runCli(['resume', 'contract-proj', '--format', 'json', '--strategy', 'auto'], dataDir);
     assert.equal(jsonRes.status, 0, jsonRes.stderr);
     const parsed = JSON.parse(jsonRes.stdout);
-    assert.equal(parsed.strategy.selected, 'compact');
-    assert.equal(parsed.strategy.reasonCode, 'COMPACT_OVERHEAD_LOWER');
-    assert.equal(parsed.manifest.strategy, 'compact');
-    assert.equal(parsed.contextMetrics.strategySelected, 'compact');
+    assert.equal(parsed.strategy.selected, 'full');
+    assert.equal(parsed.strategy.reasonCode, 'FULL_AVOIDS_RETRIEVAL_OVERHEAD');
+    assert.equal(parsed.manifest.strategy, 'full');
+    assert.equal(parsed.contextMetrics.strategySelected, 'full');
     const cmd = runCli(['compact', 'contract-proj', '--strategy', 'compact', '--max-chars', '12000', '--json'], dataDir);
     assert.equal(cmd.status, 0, cmd.stderr);
     const cmdJson = JSON.parse(cmd.stdout);
@@ -146,7 +153,9 @@ test('adaptive: deterministic AUTO selects FULL/COMPACT/RETRIEVAL from measured 
     assert.equal(largeCli.status, 0, largeCli.stderr);
     assert.ok(largeCli.stdout.includes('STRATEGY: RETRIEVAL'));
     assert.ok(largeCli.stdout.includes('RETRIEVAL MODE:'));
-    assert.ok(largeCli.stdout.includes('Primary retrieval path (MCP)'));
+    assert.ok(largeCli.stdout.includes('Fetch omitted records with the usb_context_get MCP tool'));
+    assert.ok(largeCli.stdout.includes('ToolSearch (select:mcp__usb-context-bridge__usb_context_get)'));
+    assert.ok(largeCli.stdout.includes('The context-anything CLI is optional and may not be installed'));
     const largeBody = largeCli.stdout.split('CONTEXT MANIFEST (JSON):')[0];
     assert.ok(largeBody.includes('Output format contract: redactions=<n> token= query keys'), 'contract decision must be inline in retrieval body');
     assert.ok(largeCli.stdout.length < autoL.inputs.fullChars);
@@ -270,7 +279,7 @@ test('F1: explicit --max-chars is never silently exceeded by FULL markdown/json 
 });
 
 
-test('adaptive: sweep-size selection table (10K/25K COMPACT, 50K/100K/200K RETRIEVAL), contract inline, MCP-first directive, FULL keeps protected context', async () => {
+test('adaptive: sweep-size selection table (10K FULL, 25K COMPACT, 50K/100K/200K RETRIEVAL), contract inline, MCP-first directive, FULL keeps protected context', async () => {
   const { core, dataDir } = await withCore('ctxa-adaptive-sweep-');
   try {
   const words = 'scheduling logging batching buffering windows retries queues labels metrics reviews ownership planning detail history boundary module convention'.split(' ');
@@ -359,7 +368,7 @@ test('adaptive: sweep-size selection table (10K/25K COMPACT, 50K/100K/200K RETRI
     liveGit: { available: false, branch: 'main', commitSha: 'deadbeef', dirtyCount: 0, dirtyFiles: [], worktreeFingerprint: 'fp' }
   };
   const cases = [
-    { sizeK: 10, targetChars: 33000, expected: 'compact' },
+    { sizeK: 10, targetChars: 33000, expected: 'full' },
     { sizeK: 25, targetChars: 91000, expected: 'compact' },
     { sizeK: 50, targetChars: 190000, expected: 'retrieval' },
     { sizeK: 100, targetChars: 390000, expected: 'retrieval' },
@@ -374,25 +383,42 @@ test('adaptive: sweep-size selection table (10K/25K COMPACT, 50K/100K/200K RETRI
     const project = makeSweepProject(sizeK, targetChars);
     const meta = core.selectAdaptiveStrategy(project, rec, { strategy: 'auto' });
     assert.equal(meta.selected, expected, `${sizeK}K strategy`);
-    assert.equal(meta.reasonCode, expected === 'compact' ? 'COMPACT_OVERHEAD_LOWER' : 'RETRIEVAL_TARGETED_LARGE');
+    const expectedReason = expected === 'full' ? 'FULL_AVOIDS_RETRIEVAL_OVERHEAD' : expected === 'compact' ? 'COMPACT_OVERHEAD_LOWER' : 'RETRIEVAL_TARGETED_LARGE';
+    assert.equal(meta.reasonCode, expectedReason);
     assert.equal(meta.inputs.contractDecisionCount, 1, `${sizeK}K contract decision count`);
-    if (expected === 'compact') assert.ok(meta.inputs.fullChars < 150000, `${sizeK}K must stay below the large retrieval threshold`);
-    else assert.ok(meta.inputs.fullChars > 150000, `${sizeK}K must exceed the large retrieval threshold`);
-    assert.ok(meta.inputs.compactSavingsChars > 0, `${sizeK}K compact must be smaller than FULL`);
-    assert.ok(meta.inputs.retrievalSavingsChars > 0, `${sizeK}K retrieval must be smaller than FULL`);
+    if (expected === 'full') assert.ok(meta.inputs.fullChars <= 50000, `${sizeK}K must be in the small-context FULL range`);
+    if (expected === 'compact') assert.ok(meta.inputs.fullChars > 50000 && meta.inputs.fullChars < 150000, `${sizeK}K must be between small-FULL and large-retrieval thresholds`);
+    if (expected === 'retrieval') assert.ok(meta.inputs.fullChars > 150000, `${sizeK}K must exceed the large retrieval threshold`);
+    if (expected !== 'full') {
+      assert.ok(meta.inputs.compactSavingsChars > 0, `${sizeK}K compact must be smaller than FULL`);
+      assert.ok(meta.inputs.retrievalSavingsChars > 0, `${sizeK}K retrieval must be smaller than FULL`);
+    }
 
     const auto = core.formatAdaptiveResume(project, rec, { format: 'prompt', strategy: 'auto' });
     const body = auto.text.split('CONTEXT MANIFEST (JSON):')[0];
-    assert.ok(body.includes('[DEC-005]'), `${sizeK}K contract decision must be inline in body`);
-    assert.ok(body.includes('Log pipeline contract; hidden pipeline checks depend on it.') || body.includes('Output format detail and URL query keys'), `${sizeK}K contract details inline`);
-    assert.ok(!auto.manifest.skipped.some((entry) => entry.id === 'DEC-005'), `${sizeK}K contract decision must not be skipped`);
-    assert.ok(auto.text.length < meta.inputs.fullChars / 3, `${sizeK}K prompt must be far smaller than FULL (${auto.text.length} vs ${meta.inputs.fullChars})`);
+    if (expected === 'full') {
+      assert.ok(auto.text.startsWith('[CONTEXT ANYTHING - FULL]'));
+      assert.ok(auto.text.includes('STRATEGY: FULL'));
+      assert.ok(auto.text.includes('"id":"DEC-005"'), `${sizeK}K FULL must carry DEC-005`);
+      assert.deepEqual(auto.manifest.skipped, []);
+    } else {
+      assert.ok(body.includes('[DEC-005]'), `${sizeK}K contract decision must be inline in body`);
+      assert.ok(body.includes('Log pipeline contract; hidden pipeline checks depend on it.') || body.includes('Output format detail and URL query keys'), `${sizeK}K contract details inline`);
+      assert.ok(!auto.manifest.skipped.some((entry) => entry.id === 'DEC-005'), `${sizeK}K contract decision must not be skipped`);
+      assert.ok(auto.text.length < meta.inputs.fullChars / 3, `${sizeK}K prompt must be far smaller than FULL (${auto.text.length} vs ${meta.inputs.fullChars})`);
+    }
     for (const token of protectedTokens) assert.ok(auto.text.includes(token), `${sizeK}K prompt missing protected token ${token}`);
     if (expected === 'retrieval') {
       assert.ok(auto.text.includes('RETRIEVAL MODE:'));
-      assert.ok(auto.text.includes('Primary retrieval path (MCP): call usb_context_get {projectId, recordId}'));
-      assert.ok(auto.text.includes('Use CLI only if MCP is unavailable'));
-      assert.ok(auto.text.indexOf('Primary retrieval path (MCP)') < auto.text.indexOf('Use CLI only if MCP is unavailable'), 'MCP must be presented before CLI fallback');
+      assert.ok(auto.text.includes('Fetch omitted records with the usb_context_get MCP tool {projectId, recordId}'));
+      assert.ok(auto.text.includes('discover it first with ToolSearch (select:mcp__usb-context-bridge__usb_context_get)'));
+      assert.ok(auto.text.includes('The context-anything CLI is optional and may not be installed'));
+      assert.ok(auto.text.includes('use it only as a fallback when MCP is unavailable'));
+      assert.ok(auto.text.includes('do not guess omitted contract records if retrieval is unavailable'));
+      assert.ok(auto.text.indexOf('usb_context_get MCP tool') < auto.text.indexOf('context-anything CLI is optional'), 'MCP must be presented before CLI fallback');
+      assert.equal(auto.manifest.retrieval.primary, 'mcp');
+      assert.equal(auto.manifest.retrieval.entry, 'usb_context_get');
+      assert.ok(auto.manifest.skipped.every((entry) => entry.retrieval === 'usb_context_get'), 'manifest entries must point to MCP, not equal CLI');
     }
 
     const full = core.formatAdaptiveResume(project, rec, { format: 'prompt', strategy: 'full' });
