@@ -291,7 +291,15 @@ async function runCli() {
   console.log(`\nNext steps:\n  cd "${res.destDir}"\n  node cli.mjs doctor\n  node server.mjs`);
 }
 
-const isDirect = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+// Compare real paths: argv[1] keeps symlinks (e.g. /tmp on macOS) while import.meta.url resolves them.
+function realPathOrSelf(p) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+const isDirect = process.argv[1] && realPathOrSelf(process.argv[1]) === realPathOrSelf(fileURLToPath(import.meta.url));
 if (isDirect) {
   runCli().catch((err) => {
     console.error(`Setup error: ${err.message}`);
@@ -302,10 +310,10 @@ if (isDirect) {
 /*__USB_BUNDLE_START_V3__
 ===FILE: __MANIFEST__.json===
 {
-  "package.json": "0986bb037c8be74ae09c60302086b0e4555001aee077f9be9a31c7f4d7fe6ccd",
+  "package.json": "c9f0f562e2dc1c040be9e32e703078c4349eaafaf357ea76f425ae6aca40edb6",
   "core.mjs": "19b4f7a2344e4a5e4054f61e8149d17115641dc47b330e310d1a19fccc1588a7",
   "cli.mjs": "4c512d33773c10e2d1be0b3bacb9e639360096d90e14d219e38a665efe947610",
-  "server.mjs": "a32d327d109d52053a2d95205024ae01dc08a965d00387c4af5494e9f4a1c942",
+  "server.mjs": "43bdbae3af2b66f080d949a7b29da690affdbf05868cfad507c3bf4337c152af",
   "index.html": "8ef809ad4b412ef90901135dd22083e6b981362112f09b1fc67dc7c2306c0c5f",
   "lib/security.mjs": "14369deb4c2bfec3b15ff6c0d07506d9a3907745ac3cc21f4088bc3625b8529b",
   "lib/lock.mjs": "a84e678ef6d58e7b2967f2e71ad50d3a657c7cc24c86a94c4f9e037d74f559bf",
@@ -381,11 +389,15 @@ if (isDirect) {
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/PeepSick/context-anything.git"
+    "url": "https://github.com/PeepSick/context-anything.git",
+    "directory": "usb-context-bridge"
   },
   "homepage": "https://contextanything.com",
   "bugs": {
     "url": "https://github.com/PeepSick/context-anything/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
 
@@ -5016,7 +5028,15 @@ function startHttpServer() {
   });
 }
 
-const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+// Compare real paths: argv[1] keeps symlinks (e.g. /tmp on macOS) while import.meta.url resolves them.
+function realPathOrSelf(p) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+const isDirectRun = process.argv[1] && realPathOrSelf(process.argv[1]) === realPathOrSelf(fileURLToPath(import.meta.url));
 if (isDirectRun) {
   if (OPTS.mcp) startMcpStdio();
   else startHttpServer();

@@ -118,3 +118,25 @@ test('installer: public distribution contains zero AI Studio wrapper, React/Vite
     assert.equal(setupSource.includes(forbidden), false, `Forbidden artifact string "${forbidden}" found in setup.mjs`);
   }
 });
+
+test('installer and server run when started through a symlinked directory', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'usb-link-'));
+  const link = path.join(tmp, 'repo-link');
+  try {
+    fs.symlinkSync(path.resolve(ROOT, '..'), link, process.platform === 'win32' ? 'junction' : 'dir');
+    const target = path.join(tmp, 'out');
+    execFileSync(process.execPath, [path.join(link, 'setup.mjs'), '--dir', target], { stdio: 'pipe' });
+    assert.ok(fs.existsSync(path.join(target, 'cli.mjs')), 'installer did nothing through a symlinked path');
+
+    const reply = execFileSync(process.execPath, [path.join(link, 'usb-context-bridge', 'server.mjs'), '--mcp', '--allow-global'], {
+      input: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) + '\n',
+      env: { ...process.env, USB_CONTEXT_DIR: path.join(tmp, 'data') },
+      encoding: 'utf8',
+      timeout: 20000
+    });
+    assert.match(reply, /"id":1/, 'MCP server did not answer through a symlinked path');
+  } finally {
+    fs.rmSync(link, { recursive: false, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

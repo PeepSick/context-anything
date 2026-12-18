@@ -326,7 +326,15 @@ async function runCli() {
   console.log(\`\\nNext steps:\\n  cd "\${res.destDir}"\\n  node cli.mjs doctor\\n  node server.mjs\`);
 }
 
-const isDirect = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+// Compare real paths: argv[1] keeps symlinks (e.g. /tmp on macOS) while import.meta.url resolves them.
+function realPathOrSelf(p) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+const isDirect = process.argv[1] && realPathOrSelf(process.argv[1]) === realPathOrSelf(fileURLToPath(import.meta.url));
 if (isDirect) {
   runCli().catch((err) => {
     console.error(\`Setup error: \${err.message}\`);
