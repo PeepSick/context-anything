@@ -41,17 +41,17 @@ Claude Code runs out of quota. You open Codex. Or switch to Gemini, Cursor or a 
 ## See it in 30 seconds
 
 ```bash
-# From the standalone product directory (usb-context-bridge/):
-node cli.mjs init --id my-app --name "My App" --repo /path/to/my-app
+# Install once (Node.js 20+):
+npm install -g @peepsick/context-anything
+
+# In your project folder:
+context-anything init --id my-app --name "My App" --repo .
 
 # Record progress before switching agents:
-node cli.mjs checkpoint my-app \
-  --agent claude-code \
-  --done "Login endpoint implemented" \
-  --next "Add refresh-token tests"
+context-anything checkpoint my-app --agent claude-code --done "Login endpoint implemented" --next "Add refresh-token tests"
 
 # Open a fresh agent or web chat with a compact handoff:
-node cli.mjs resume my-app --format prompt --max-chars 12000
+context-anything resume my-app --format prompt --max-chars 12000
 ```
 
 **The result:** a continuation prompt with the recorded objective, work state, decisions and next steps. The underlying records stay local and recoverable. `--max-chars` is a character limit, **not** a measured token budget.
