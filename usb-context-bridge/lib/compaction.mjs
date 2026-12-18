@@ -1,5 +1,18 @@
 import { assertNoSecrets } from './security.mjs';
 
+const CONTRACT_SIGNAL_RE = /(output format|format detail|pipeline contract|suffix|prefix|query key|required format|contract)/i;
+const RETRIEVAL_DIRECTIVE = 'RETRIEVAL MODE: Only protected/minimal context is included. Primary retrieval path (MCP): call usb_context_get {projectId, recordId} with a manifest ID. Use CLI only if MCP is unavailable: context-anything status <projectId> --record <recordId> --json.';
+const CONTRACT_RULE_INTERPRETATION = 'CONTRACT RULE INTERPRETATION: apply included contract decisions exactly; count each distinct changed value/span once even if multiple patterns match the same span, unless a decision states otherwise.';
+
+function matchesContractSignal(decision) {
+  const tags = Array.isArray(decision?.tags) ? decision.tags.join(' ') : '';
+  // Explicit contract/format tags win; otherwise use the short title (first 70 chars)
+  // so long historical notes that merely mention redaction are not pulled inline.
+  if (/(^|\s)(contract|format|output-format)(\s|$)/i.test(tags)) return true;
+  const title = String(decision?.summary || '').slice(0, 70);
+  return CONTRACT_SIGNAL_RE.test(title);
+}
+
 export function approxTokens(charCount) {
   return Math.ceil(charCount / 4);
 }
@@ -341,6 +354,8 @@ function buildContextManifestObject(project, { budget, omittedDecisionEntries, o
 
 function planCompactPrompt(project, reconciliation, { maxChars = 12000, strategy = 'compact', fillOptional = true, maxOptionalIncluded = null } = {}) {
   const { pinnedOrCritical, recentOthers } = selectPrioritizedDecisions(project.decisions || []);
+  const contractOthers = recentOthers.filter(matchesContractSignal);
+  const otherRecent = recentOthers.filter((decision) => !matchesContractSignal(decision));
   const protectedCtx = collectProtectedContext(project, reconciliation);
   const testStatus = protectedCtx.testStatus;
   const projectId = String(project.projectId || '');
@@ -365,7 +380,8 @@ function planCompactPrompt(project, reconciliation, { maxChars = 12000, strategy
     `TEST (${testStatus}): ${inlineUntrusted(project.workingState?.lastTestResult || 'Not verified')}`,
     protectedCtx.protectedCheckpoints.length
       ? `PROTECTED CHECKPOINTS: ${protectedCtx.protectedCheckpoints.map((cp) => `${inlineUntrusted(cp.checkpointId)}${cp.label ? ` (${inlineUntrusted(cp.label)})` : ''}`).join('; ')}`
-      : ''
+      : '',
+    contractOthers.length ? CONTRACT_RULE_INTERPRETATION : ''
   ].filter(Boolean);
 
   const protectedDecisionLines = pinnedOrCritical.map(formatCompactDecisionLine);
@@ -376,22 +392,34 @@ function planCompactPrompt(project, reconciliation, { maxChars = 12000, strategy
   const protectedText = protectedLines.join('\n');
   const budget = Number.isFinite(maxChars) && maxChars > 0 ? maxChars : 12000;
 
-  const decisionCandidates = recentOthers.slice().reverse().map((decision, revIndex) => ({
-    key: `d:${revIndex}`,
-    naturalOrder: recentOthers.length - 1 - revIndex,
+  // Contract-signal decisions stay ahead of every other optional record. In minimal
+  // RETRIEVAL mode they are pre-included; in COMPACT they are filled first and only
+  // drop to the manifest if the explicit character budget cannot hold them.
+  const recentIndex = new Map(recentOthers.map((decision, index) => [decision, index]));
+  const contractCandidates = contractOthers.map((decision, index) => ({
+    key: `c:${index}`,
+    naturalOrder: recentIndex.get(decision),
     id: String(decision.id || ''),
     line: formatCompactDecisionLine(decision),
     manifestEntry: buildDecisionManifestEntry(decision, projectId)
   }));
+  const decisionCandidates = otherRecent.slice().reverse().map((decision, revIndex) => ({
+    key: `d:${revIndex}`,
+    naturalOrder: recentIndex.get(decision),
+    id: String(decision.id || ''),
+    line: formatCompactDecisionLine(decision),
+    manifestEntry: buildDecisionManifestEntry(decision, projectId)
+  }));
+  const orderedDecisionCandidates = [...contractCandidates, ...decisionCandidates];
   const detailCandidates = buildDetailCandidates(project);
   const allKeys = [
-    ...decisionCandidates.map((candidate) => candidate.key),
+    ...orderedDecisionCandidates.map((candidate) => candidate.key),
     ...detailCandidates.map((candidate) => candidate.key)
   ];
 
   const render = (includedKeys) => {
     const out = [...protectedLines];
-    const includedDecisions = decisionCandidates.filter((candidate) => includedKeys.has(candidate.key));
+    const includedDecisions = orderedDecisionCandidates.filter((candidate) => includedKeys.has(candidate.key));
     if (includedDecisions.length && protectedDecisionLines.length === 0) {
       out.push('DECISIONS:');
     }
@@ -399,7 +427,7 @@ function planCompactPrompt(project, reconciliation, { maxChars = 12000, strategy
     for (const candidate of detailCandidates) {
       if (includedKeys.has(candidate.key)) out.push(candidate.line);
     }
-    const omittedDecisionEntries = decisionCandidates
+    const omittedDecisionEntries = orderedDecisionCandidates
       .filter((candidate) => !includedKeys.has(candidate.key))
       .sort((a, b) => a.naturalOrder - b.naturalOrder);
     const omittedDetailEntries = detailCandidates.filter((candidate) => !includedKeys.has(candidate.key));
@@ -416,7 +444,7 @@ function planCompactPrompt(project, reconciliation, { maxChars = 12000, strategy
         const idList = previewIds.length
           ? `${previewIds.join(', ')}${rest > 0 ? `, +${rest} more` : ''}`
           : 'IDs unavailable';
-        idNote = ` Omitted decision IDs: ${idList}. Full record: usb_context_get (MCP) or context-anything status ${projectId} --json (CLI).`;
+        idNote = ` Omitted decision IDs: ${idList}. Primary retrieval: usb_context_get (MCP); fallback if MCP is unavailable: context-anything status ${projectId} --json (CLI).`;
       }
       out.push(`[BUDGET WARNING: Compacted ${parts.join(' and ')} to fit ${budget} chars (~${approxTokens(budget)} approx tokens). Protected preserved.${idNote}]`);
     }
@@ -429,7 +457,7 @@ function planCompactPrompt(project, reconciliation, { maxChars = 12000, strategy
     };
   };
 
-  let includedKeys = new Set();
+  let includedKeys = new Set(strategy === 'retrieval' ? contractCandidates.map((candidate) => candidate.key) : []);
   let current = render(includedKeys);
 
   // If even the baseline (all optional records skipped) is over budget, include candidates
@@ -564,7 +592,7 @@ export function searchProjectContext(project, query) {
 // ---------------------------------------------------------------------------
 
 export const ADAPTIVE_MODEL = {
-  version: 'adaptive-v1-2026-12-16',
+  version: 'adaptive-v1-2026-12-18',
   source: 'CONTEXT-ANYTHING-BENCHMARK.md',
   measured: {
     fixedFloorFullTokens: 38510,
@@ -579,13 +607,12 @@ export const ADAPTIVE_MODEL = {
     defaultManifestBudgetChars: 12000
   },
   assumptionsUnverified: [
-    'client/model token density and fixed-floor differences beyond Claude Code 2.1.330 / claude-sonnet-5-5',
-    'omitted-contract keyword signal is a deterministic heuristic, not semantic understanding',
-    'auto-expanded manifest character budget for large projects is a deterministic fit, not a model limit guarantee'
+    'client/model token density and fixed-floor differences beyond Claude Code 2.1.330 / claude-sonnet-5-5 and DeepSeek Flash sweep',
+    'contract keyword signal is a deterministic heuristic, not semantic understanding',
+    'auto-expanded manifest character budget for large projects is a deterministic fit, not a model limit guarantee',
+    'expected extra-turn overhead for compact/retrieval on new task families is not measured'
   ]
 };
-
-const CONTRACT_SIGNAL_RE = /(output format|format detail|pipeline contract|redaction|suffix|prefix|query key|required format|contract)/i;
 
 function fullProjectRecordForStrategy(project) {
   const { integrity: _i, coreIntegrity: _c, ...record } = project;
@@ -656,9 +683,8 @@ function formatRetrievalPrompt(project, reconciliation, { maxChars = null, budge
   }
   const lines = plan.text.split('\n');
   // Insert retrieval mode directive after the static/security header, before dynamic payload.
-  const directive = 'RETRIEVAL MODE: Only protected/minimal context is included. Use the manifest IDs with usb_context_get {projectId, recordId} (MCP) or context-anything status <projectId> --record <recordId> --json (CLI) to fetch omitted records on demand.';
   const insertAt = Math.min(lines.length, 3);
-  lines.splice(insertAt, 0, directive);
+  lines.splice(insertAt, 0, RETRIEVAL_DIRECTIVE);
   const text = lines.join('\n');
   if (text.length > budget) {
     throw budgetInsufficientError(text.length, budget, ['protected context', 'Context Manifest', 'RETRIEVAL MODE directive']);
@@ -669,20 +695,27 @@ function formatRetrievalPrompt(project, reconciliation, { maxChars = null, budge
 
 function formatRetrievalMarkdown(project, reconciliation, { budget = 12000 } = {}) {
   const protectedText = renderProtectedMarkdownResume(project, reconciliation);
+  const activeNonCritical = (project.decisions || [])
+    .filter((d) => (d.validity || 'ACTIVE') === 'ACTIVE' && !d.supersededBy && !d.pinned && !d.critical);
+  const contractDecisions = activeNonCritical.filter(matchesContractSignal);
   const manifest = buildContextManifestObject(project, {
     budget,
-    omittedDecisionEntries: (project.decisions || [])
-      .filter((d) => (d.validity || 'ACTIVE') === 'ACTIVE' && !d.supersededBy && !d.pinned && !d.critical)
+    omittedDecisionEntries: activeNonCritical
+      .filter((d) => !matchesContractSignal(d))
       .map((d) => ({ manifestEntry: buildDecisionManifestEntry(d) })),
     omittedDetailEntries: buildDetailCandidates(project),
     strategy: 'retrieval'
   });
+  const contractsMd = contractDecisions.length
+    ? [CONTRACT_RULE_INTERPRETATION, ...contractDecisions.map(formatCompactDecisionLine)]
+    : [];
   const lines = [
     protectedText,
     '',
     '- **Protected Checkpoints:** ' + formatProtectedCheckpointsMarkdown(collectProtectedContext(project, reconciliation).protectedCheckpoints),
+    ...(contractsMd.length ? ['', 'CONTRACT DECISIONS (always included):', ...contractsMd] : []),
     '',
-    'RETRIEVAL MODE: Only protected/minimal context is included. Fetch omitted records with `usb_context_get {projectId, recordId}` or `context-anything status <projectId> --record <recordId> --json`.',
+    RETRIEVAL_DIRECTIVE,
     '',
     'CONTEXT MANIFEST (JSON):',
     JSON.stringify(manifest)
@@ -764,22 +797,26 @@ export function selectAdaptiveStrategy(project, reconciliation, {
     fillOptional: false
   });
   const omitted = retrievalPreview.manifest.skipped || [];
-  const contractSignal = omitted.some((entry) => entry && CONTRACT_SIGNAL_RE.test(String(entry.title || '')));
+  const { recentOthers } = selectPrioritizedDecisions(project.decisions || []);
+  const contractDecisions = recentOthers.filter(matchesContractSignal);
+  const contractSignal = contractDecisions.length > 0 || omitted.some((entry) => entry && CONTRACT_SIGNAL_RE.test(String(entry.title || '')));
   const compactBudget = explicitBudget ? maxChars : 12000;
   const compactPreview = planCompactPrompt(project, reconciliation, {
     maxChars: compactBudget,
     strategy: 'compact'
   });
   const compactFits = compactPreview.protectedTextLength <= compactBudget && compactPreview.fits;
-  const retrievalRequired = retrievalPreview.text.length + 1200;
+  const compactChars = compactPreview.text.length;
+  const retrievalRequired = retrievalPreview.text.length + RETRIEVAL_DIRECTIVE.length + 400;
   const retrievalFeasible = !explicitBudget || retrievalRequired <= maxChars;
   const safetyMargin = 0.8;
   const usableTarget = Number.isFinite(targetContextChars) && targetContextChars > 0
     ? Math.floor(targetContextChars * safetyMargin)
     : null;
   const fullFitsTarget = usableTarget === null ? true : fullChars <= usableTarget;
+  const fullFitsExplicitBudget = !explicitBudget || fullChars <= maxChars;
   const fullTokensEst = Math.ceil(fullChars / ADAPTIVE_MODEL.measured.jsonCharsPerToken);
-  const LARGE_FULL_CHARS = 150000; // measured large fixture 263k chars; small fixtures 47k
+  const LARGE_FULL_CHARS = 150000; // measured large fixture 263k chars; sweep 50K+ fixtures 192k+ chars
 
   let selected;
   let reasonCode;
@@ -788,24 +825,26 @@ export function selectAdaptiveStrategy(project, reconciliation, {
     selected = requested;
     reasonCode = 'MANUAL_OVERRIDE';
     reason = `Manual strategy override: ${requested}.`;
-  } else if (omitted.length === 0 && fullFitsTarget) {
+  } else if (omitted.length === 0 && contractDecisions.length === 0 && fullFitsTarget) {
     selected = 'full';
     reasonCode = 'NO_RECORDS_OMITTED';
     reason = 'No non-critical records would be omitted; FULL avoids manifest overhead.';
-  } else if (contractSignal && retrievalAvailable !== false && fullChars > LARGE_FULL_CHARS && retrievalFeasible) {
+  } else if (fullChars > LARGE_FULL_CHARS && retrievalAvailable !== false && retrievalFeasible && omitted.length > 0) {
     selected = 'retrieval';
     reasonCode = 'RETRIEVAL_TARGETED_LARGE';
-    reason = 'Full record is large and omitted records contain contract/output details; targeted retrieval avoids full-record cost and manifest-dominated prompts.';
-  } else if (contractSignal && fullFitsTarget && retrievalAvailable !== false && (!explicitBudget || fullChars <= maxChars)) {
-    selected = 'full';
-    reasonCode = 'FULL_AVOIDS_RETRIEVAL_OVERHEAD';
-    reason = 'Omitted records contain contract/output details and FULL fits; full-record retrieval + extra turns would cost more than sending FULL once.';
+    reason = 'Full record is large relative to the protected+manifest payload; targeted RETRIEVAL avoids full-record cost while contract decisions stay inline.';
+  } else if (compactFits && compactChars < fullChars && fullFitsTarget) {
+    selected = 'compact';
+    reasonCode = 'COMPACT_OVERHEAD_LOWER';
+    reason = contractSignal
+      ? 'COMPACT fits the character budget and is smaller than FULL; contract decisions are included inline, and measured optimization savings exceed expected overhead.'
+      : 'COMPACT fits the character budget and is smaller than FULL; measured optimization savings exceed expected overhead.';
   } else if (!compactFits) {
     if (retrievalAvailable !== false && retrievalFeasible) {
       selected = 'retrieval';
       reasonCode = 'RETRIEVAL_BUDGET_TIGHT';
       reason = 'COMPACT cannot fit protected context + manifest at the requested character budget; targeted RETRIEVAL fits.';
-    } else if (fullFitsTarget && (!explicitBudget || fullChars <= maxChars)) {
+    } else if (fullFitsTarget && fullFitsExplicitBudget) {
       selected = 'full';
       reasonCode = 'FULL_FITS_BUDGET';
       reason = 'Optimized candidates do not fit; FULL is used without silent truncation.';
@@ -814,14 +853,18 @@ export function selectAdaptiveStrategy(project, reconciliation, {
       err.code = 'BUDGET_INSUFFICIENT';
       throw err;
     }
-  } else if (fullFitsTarget && usableTarget !== null && fullChars <= usableTarget && fullTokensEst <= 30000 && omitted.length > 0 && contractSignal) {
+  } else if (fullFitsTarget && fullFitsExplicitBudget) {
     selected = 'full';
-    reasonCode = 'FULL_FITS_BUDGET';
-    reason = 'FULL fits the user character budget and avoids expected retrieval overhead.';
+    reasonCode = 'FULL_AVOIDS_RETRIEVAL_OVERHEAD';
+    reason = 'Optimized candidates are not smaller than FULL; sending the compact record would add manifest/retrieval overhead without payload savings.';
+  } else if (retrievalAvailable !== false && retrievalFeasible) {
+    selected = 'retrieval';
+    reasonCode = 'RETRIEVAL_BUDGET_TIGHT';
+    reason = 'FULL does not fit the requested target/budget; targeted RETRIEVAL fits.';
   } else {
-    selected = 'compact';
-    reasonCode = 'COMPACT_OVERHEAD_LOWER';
-    reason = 'COMPACT fits the character budget; measured optimization savings exceed expected overhead.';
+    const err = budgetInsufficientError(compactChars, compactBudget, ['protected context', 'Context Manifest for skipped records (id, title, relevance, retrieval)']);
+    err.code = 'BUDGET_INSUFFICIENT';
+    throw err;
   }
 
   return {
@@ -837,12 +880,15 @@ export function selectAdaptiveStrategy(project, reconciliation, {
       fullTokensEstimate: fullTokensEst,
       omittedCount: omitted.length,
       manifestChars: retrievalPreview.manifest ? JSON.stringify(retrievalPreview.manifest).length : 0,
-      compactChars: compactPreview.text.length,
+      compactChars,
       compactFits,
       retrievalChars: retrievalRequired,
       retrievalAvailable: retrievalAvailable !== false,
       retrievalFeasible,
       contractSignal,
+      contractDecisionCount: contractDecisions.length,
+      compactSavingsChars: fullChars - compactChars,
+      retrievalSavingsChars: fullChars - retrievalRequired,
       targetContextChars: usableTarget !== null ? targetContextChars : null,
       usableTargetChars: usableTarget,
       safetyMargin,
@@ -899,22 +945,18 @@ export function formatAdaptiveResume(project, reconciliation, {
     explicitBudget
   });
   let text = res.text;
-  if (selected !== 'compact') {
-    const strategyLine = `STRATEGY: ${selected.toUpperCase()} (${meta.reasonCode}; requested=${meta.requested}; ${meta.reason})`;
-    // FULL has a static two-line header; put strategy line after security static header for cache stability.
-    if (selected === 'full') {
-      const lines = text.split('\n');
-      lines.splice(2, 0, strategyLine);
-      text = lines.join('\n');
-      if (explicitBudget && text.length > maxChars) {
-        throw budgetInsufficientError(text.length, maxChars, ['FULL canonical project record', 'STRATEGY line']);
-      }
-    } else {
-      text = `${strategyLine}\n${text}`;
-      if (Number.isFinite(res.budget) && text.length > res.budget) {
-        throw budgetInsufficientError(text.length, res.budget, ['protected context', 'Context Manifest', 'STRATEGY line']);
-      }
-    }
+  const strategyLine = `STRATEGY: ${selected.toUpperCase()} (${meta.reasonCode}; requested=${meta.requested}; ${meta.reason})`;
+  // Put the visible decision line after the static SECURITY header for cache stability.
+  const lines = text.split('\n');
+  const securityIndex = lines.findIndex((line) => line.startsWith('SECURITY:'));
+  const strategyIndex = securityIndex >= 0 ? securityIndex + 1 : Math.min(lines.length, selected === 'full' ? 2 : 0);
+  lines.splice(strategyIndex, 0, strategyLine);
+  text = lines.join('\n');
+  if (explicitBudget && text.length > maxChars) {
+    throw budgetInsufficientError(text.length, maxChars, ['protected context', 'Context Manifest', 'STRATEGY line']);
+  }
+  if (selected !== 'full' && Number.isFinite(res.budget) && text.length > res.budget) {
+    throw budgetInsufficientError(text.length, res.budget, ['protected context', 'Context Manifest', 'STRATEGY line']);
   }
   assertNoSecrets(text, 'adaptive-prompt-export');
   return { format: 'prompt', text, manifest: res.manifest, strategy: meta };

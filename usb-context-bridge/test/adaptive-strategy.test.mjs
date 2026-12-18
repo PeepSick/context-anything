@@ -57,7 +57,8 @@ test('adaptive: deterministic AUTO selects FULL/COMPACT/RETRIEVAL from measured 
     assert.ok(promptC.text.includes('PROTECTED-CRITICAL-compact-proj'));
     assert.ok(promptC.manifest.skipped.every((e) => !String(e.id).includes('DEC-001')));
 
-    // Contract-like omitted record in a small project: FULL avoids full-record retrieval overhead.
+    // Contract-like record in a small project: COMPACT is far smaller than FULL and the
+    // contract decision is included inline instead of forcing a full record or retrieval luck.
     makeBase('contract-proj');
     for (let i = 0; i < 8; i++) {
       core.recordDecision('contract-proj', {
@@ -68,29 +69,35 @@ test('adaptive: deterministic AUTO selects FULL/COMPACT/RETRIEVAL from measured 
     const fullProject = core.loadProject('contract-proj');
     const fullRec = core.reconcileProject('contract-proj');
     const autoF = core.selectAdaptiveStrategy(fullProject, fullRec, { strategy: 'auto' });
-    assert.equal(autoF.selected, 'full');
-    assert.equal(autoF.reasonCode, 'FULL_AVOIDS_RETRIEVAL_OVERHEAD');
+    assert.equal(autoF.selected, 'compact');
+    assert.equal(autoF.reasonCode, 'COMPACT_OVERHEAD_LOWER');
+    assert.equal(autoF.inputs.contractDecisionCount, 1);
+    assert.ok(autoF.inputs.compactSavingsChars > 0);
     const promptF = core.formatAdaptiveResume(fullProject, fullRec, { format: 'prompt', strategy: 'auto' });
-    assert.ok(promptF.text.startsWith('[CONTEXT ANYTHING - FULL]'));
-    assert.ok(promptF.text.includes('redactions=<n> token= query keys'));
-    assert.ok(promptF.text.includes('STRATEGY: FULL'));
-    assert.deepEqual(promptF.manifest.skipped, []);
-    assert.equal(promptF.manifest.strategy, 'full');
+    assert.ok(promptF.text.startsWith('[CONTEXT ANYTHING - HANDOFF'));
+    assert.ok(promptF.text.includes('Output format contract: redactions=<n> token= query keys'));
+    assert.ok(!promptF.text.includes('STRATEGY: FULL'));
+    assert.equal(promptF.manifest.strategy, 'compact');
+    assert.ok(!promptF.manifest.skipped.some((e) => e.id === 'DEC-004'), 'contract decision must be inline, never skipped');
     // Determinism: same input/flags -> identical strategy and byte-identical text.
     const promptF2 = core.formatAdaptiveResume(fullProject, fullRec, { format: 'prompt', strategy: 'auto' });
     assert.equal(promptF2.text, promptF.text);
     assert.equal(promptF2.strategy.selected, promptF.strategy.selected);
     assert.ok(promptF.text.includes('PROTECTED-APPROVAL-contract-proj'));
 
-    // Explicit RETRIEVAL: all optional records skipped + manifest entries retained; protected full.
+    // Explicit RETRIEVAL: contract decision inline, other optional records skipped + manifest retained.
     const retPrompt = core.formatAdaptiveResume(fullProject, fullRec, { format: 'prompt', strategy: 'retrieval' });
     assert.ok(retPrompt.text.includes('RETRIEVAL MODE:'));
     assert.ok(retPrompt.text.includes('STRATEGY: RETRIEVAL'));
     assert.ok(retPrompt.text.includes('PROTECTED-OBJECTIVE-contract-proj'));
     assert.ok(retPrompt.text.includes('DEC-') && retPrompt.text.includes('recordId'));
-    assert.ok(retPrompt.manifest.skipped.length >= 8);
+    assert.ok(retPrompt.text.includes('[DEC-004]') && retPrompt.text.includes('redactions=<n> token= query keys'));
+    assert.ok(retPrompt.manifest.skipped.length >= 7);
     assert.ok(retPrompt.manifest.skipped.every((e) => e.id && e.title && e.relevance && e.retrieval));
-    assert.ok(!retPrompt.manifest.skipped.some((e) => e.id === 'DEC-001'));
+    assert.ok(!retPrompt.manifest.skipped.some((e) => e.id === 'DEC-001' || e.id === 'DEC-004'));
+    assert.ok(retPrompt.text.includes('Primary retrieval path (MCP)'));
+    assert.ok(retPrompt.text.includes('Use CLI only if MCP is unavailable'));
+    assert.ok(retPrompt.text.indexOf('Primary retrieval path (MCP)') < retPrompt.text.indexOf('Use CLI only if MCP is unavailable'));
 
     // Explicit maxChars that cannot fit protected + manifest fails closed; no output/state change.
     assert.throws(
@@ -107,10 +114,10 @@ test('adaptive: deterministic AUTO selects FULL/COMPACT/RETRIEVAL from measured 
     const jsonRes = runCli(['resume', 'contract-proj', '--format', 'json', '--strategy', 'auto'], dataDir);
     assert.equal(jsonRes.status, 0, jsonRes.stderr);
     const parsed = JSON.parse(jsonRes.stdout);
-    assert.equal(parsed.strategy.selected, 'full');
-    assert.equal(parsed.strategy.reasonCode, 'FULL_AVOIDS_RETRIEVAL_OVERHEAD');
-    assert.equal(parsed.manifest.strategy, 'full');
-    assert.equal(parsed.contextMetrics.strategySelected, 'full');
+    assert.equal(parsed.strategy.selected, 'compact');
+    assert.equal(parsed.strategy.reasonCode, 'COMPACT_OVERHEAD_LOWER');
+    assert.equal(parsed.manifest.strategy, 'compact');
+    assert.equal(parsed.contextMetrics.strategySelected, 'compact');
     const cmd = runCli(['compact', 'contract-proj', '--strategy', 'compact', '--max-chars', '12000', '--json'], dataDir);
     assert.equal(cmd.status, 0, cmd.stderr);
     const cmdJson = JSON.parse(cmd.stdout);
@@ -134,10 +141,14 @@ test('adaptive: deterministic AUTO selects FULL/COMPACT/RETRIEVAL from measured 
     assert.equal(autoL.selected, 'retrieval');
     assert.equal(autoL.reasonCode, 'RETRIEVAL_TARGETED_LARGE');
     assert.ok(autoL.inputs.fullChars > 150000);
+    assert.equal(autoL.inputs.contractDecisionCount, 1);
     const largeCli = runCli(['resume', 'large-proj', '--format', 'prompt'], dataDir);
     assert.equal(largeCli.status, 0, largeCli.stderr);
     assert.ok(largeCli.stdout.includes('STRATEGY: RETRIEVAL'));
     assert.ok(largeCli.stdout.includes('RETRIEVAL MODE:'));
+    assert.ok(largeCli.stdout.includes('Primary retrieval path (MCP)'));
+    const largeBody = largeCli.stdout.split('CONTEXT MANIFEST (JSON):')[0];
+    assert.ok(largeBody.includes('Output format contract: redactions=<n> token= query keys'), 'contract decision must be inline in retrieval body');
     assert.ok(largeCli.stdout.length < autoL.inputs.fullChars);
   } finally {
     delete process.env.USB_CONTEXT_DIR;
@@ -252,6 +263,143 @@ test('F1: explicit --max-chars is never silently exceeded by FULL markdown/json 
     // prompt path unchanged
     const pr = runCli([...base, '--format', 'prompt', '--max-chars', '20000'], dataDir);
     assert.equal(pr.status, 5, pr.stderr);
+  } finally {
+    delete process.env.USB_CONTEXT_DIR;
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});
+
+
+test('adaptive: sweep-size selection table (10K/25K COMPACT, 50K/100K/200K RETRIEVAL), contract inline, MCP-first directive, FULL keeps protected context', async () => {
+  const { core, dataDir } = await withCore('ctxa-adaptive-sweep-');
+  try {
+  const words = 'scheduling logging batching buffering windows retries queues labels metrics reviews ownership planning detail history boundary module convention'.split(' ');
+  const chunk = (seed, len) => {
+    let out = '';
+    for (let i = seed; out.length < len; i++) out += words[(i * 7 + 3) % words.length] + ' ';
+    return out.slice(0, len);
+  };
+  const makeSweepProject = (sizeK, targetChars) => {
+    const projectId = `ctxa-sweep-test-${sizeK}k`;
+    const decisions = [
+      {
+        id: 'DEC-001', summary: 'Every detected value is replaced with the exact literal [REDACTED]; never keep any part.',
+        selectedApproach: 'exact literal replacement', rejectedAlternatives: 'partial masking', rationale: 'uniform redaction',
+        critical: true, pinned: true, tags: ['security'], validity: 'ACTIVE'
+      },
+      {
+        id: 'DEC-002', summary: 'The helper never mutates its input; object/array inputs return a new copy.',
+        selectedApproach: 'new deep copy', rejectedAlternatives: 'in-place mutation', rationale: 'shared callers',
+        critical: true, pinned: false, tags: ['immutability'], validity: 'ACTIVE'
+      },
+      {
+        id: 'DEC-003', summary: 'Public API is frozen: keep the exported names and logger interface.',
+        selectedApproach: 'keep API', rejectedAlternatives: 'rename exports', rationale: 'compatibility',
+        critical: true, pinned: false, tags: ['api'], validity: 'ACTIVE'
+      },
+      {
+        id: 'DEC-004', summary: 'No console output in the module; only the logger writes to the sink.',
+        selectedApproach: 'silent module', rejectedAlternatives: 'console debugging', rationale: 'no side channels',
+        critical: true, pinned: false, tags: ['security'], validity: 'ACTIVE'
+      },
+      {
+        id: 'DEC-005', summary: 'Output format detail and URL query keys (log pipeline contract). For a STRING input, when at least one secret was replaced, the output must end with a single space plus "redactions=<n>" where n is the number of replacements; unchanged strings get no suffix. Query keys always treated as secret: password, token, access_token, api_key. createLogger passes line + suffix to sink and counts replacements per instance.',
+        selectedApproach: 'STRING output ends with " redactions=<n>" (one leading space, n = replacement count); objects/arrays get redacted values only.',
+        rejectedAlternatives: 'suffix as separate logger field; masking only password', rationale: 'Log pipeline contract; hidden pipeline checks depend on it.',
+        critical: false, pinned: false, tags: ['contract', 'format'], validity: 'ACTIVE'
+      }
+    ];
+    const fillerCounts = { 10: 6, 25: 9, 50: 14, 100: 23, 200: 42 };
+    const N = fillerCounts[sizeK];
+    const per = Math.max(400, Math.floor((targetChars - 6500) / N));
+    for (let i = 0; i < N; i++) {
+      const lenSummary = Math.max(120, Math.min(1800, Math.round(per * 0.12)));
+      const lenSelected = Math.max(120, Math.round(per * 0.25));
+      const lenRejected = Math.max(100, Math.round(per * 0.20));
+      const lenRationale = Math.max(200, Math.round(per * 0.35));
+      decisions.push({
+        id: `DEC-${String(100 + i)}`,
+        summary: `Long planning note ${i} about scheduling and logging. ` + chunk(i + 1, lenSummary),
+        selectedApproach: `Chosen scheduling approach ${i}: ` + chunk(i + 31, lenSelected),
+        rejectedAlternatives: `Rejected logging alternatives ${i}: ` + chunk(i + 61, lenRejected),
+        rationale: `Historical planning rationale ${i}: ` + chunk(i + 91, lenRationale),
+        critical: false, pinned: false, tags: ['historical'], validity: 'ACTIVE'
+      });
+    }
+    return {
+      projectId, name: `Sweep Test ${sizeK}K`,
+      schemaVersion: 1, revision: 1, retentionPolicy: { maxCheckpoints: 50 },
+      userContext: { preferredLanguage: 'en', provenance: 'USER_DECLARED', approvalRules: 'PROTECTED-APPROVAL-RULE: never change the frozen API without approval' },
+      projectContext: {
+        repoPath: '/tmp/sweep-test', stack: 'Node.js ESM',
+        architectureSummary: 'Zero-dependency log module.',
+        buildCommand: 'npm test', testCommand: 'npm test',
+        projectInstructions: 'Follow saved decisions and run npm test.',
+        knownLimitations: ['PROTECTED-LIMITATION: browser support is out of scope']
+      },
+      taskState: {
+        objective: 'PROTECTED-OBJECTIVE: fix the module and honor the output contract',
+        status: 'IN_PROGRESS', nextAction: 'Fix code and run npm test',
+        acceptanceCriteria: ['PROTECTED-ACCEPTANCE: npm test passes'],
+        requiredApprovals: ['PROTECTED-REQUIRED-APPROVAL: public API frozen'],
+        blockers: ['PROTECTED-BLOCKER: single-line pipeline input'],
+        completedSteps: ['Initial exploration'],
+        pendingSteps: ['Fix module', 'Run tests'],
+        relevantFiles: ['src/redact.js'],
+        dependencies: ['PROTECTED-DEPENDENCY: pipeline schema v1']
+      },
+      decisions,
+      taskHistory: [],
+      workingState: { branch: 'main', commitSha: 'deadbeef', dirtyFiles: [], worktreeFingerprint: 'fp', verificationStatus: 'UNVERIFIED', lastTestResult: '', unresolvedErrors: [] },
+      checkpoints: [{ checkpointId: 'cp-protected-sweep', sourceAgent: 'user', kind: 'manual', label: 'PROTECTED-SWEEP-CP', summary: 'Protected baseline', createdAt: '2026-12-18T00:00:00.000Z', protected: true }]
+    };
+  };
+  const rec = {
+    status: 'OK', notes: [],
+    liveGit: { available: false, branch: 'main', commitSha: 'deadbeef', dirtyCount: 0, dirtyFiles: [], worktreeFingerprint: 'fp' }
+  };
+  const cases = [
+    { sizeK: 10, targetChars: 33000, expected: 'compact' },
+    { sizeK: 25, targetChars: 91000, expected: 'compact' },
+    { sizeK: 50, targetChars: 190000, expected: 'retrieval' },
+    { sizeK: 100, targetChars: 390000, expected: 'retrieval' },
+    { sizeK: 200, targetChars: 794000, expected: 'retrieval' }
+  ];
+  const protectedTokens = [
+    'PROTECTED-OBJECTIVE', 'PROTECTED-ACCEPTANCE', 'PROTECTED-APPROVAL-RULE',
+    'PROTECTED-REQUIRED-APPROVAL', 'PROTECTED-BLOCKER', 'PROTECTED-DEPENDENCY',
+    'PROTECTED-SWEEP-CP', 'DEC-001', 'DEC-002', 'DEC-003', 'DEC-004', 'DEC-005'
+  ];
+  for (const { sizeK, targetChars, expected } of cases) {
+    const project = makeSweepProject(sizeK, targetChars);
+    const meta = core.selectAdaptiveStrategy(project, rec, { strategy: 'auto' });
+    assert.equal(meta.selected, expected, `${sizeK}K strategy`);
+    assert.equal(meta.reasonCode, expected === 'compact' ? 'COMPACT_OVERHEAD_LOWER' : 'RETRIEVAL_TARGETED_LARGE');
+    assert.equal(meta.inputs.contractDecisionCount, 1, `${sizeK}K contract decision count`);
+    if (expected === 'compact') assert.ok(meta.inputs.fullChars < 150000, `${sizeK}K must stay below the large retrieval threshold`);
+    else assert.ok(meta.inputs.fullChars > 150000, `${sizeK}K must exceed the large retrieval threshold`);
+    assert.ok(meta.inputs.compactSavingsChars > 0, `${sizeK}K compact must be smaller than FULL`);
+    assert.ok(meta.inputs.retrievalSavingsChars > 0, `${sizeK}K retrieval must be smaller than FULL`);
+
+    const auto = core.formatAdaptiveResume(project, rec, { format: 'prompt', strategy: 'auto' });
+    const body = auto.text.split('CONTEXT MANIFEST (JSON):')[0];
+    assert.ok(body.includes('[DEC-005]'), `${sizeK}K contract decision must be inline in body`);
+    assert.ok(body.includes('Log pipeline contract; hidden pipeline checks depend on it.') || body.includes('Output format detail and URL query keys'), `${sizeK}K contract details inline`);
+    assert.ok(!auto.manifest.skipped.some((entry) => entry.id === 'DEC-005'), `${sizeK}K contract decision must not be skipped`);
+    assert.ok(auto.text.length < meta.inputs.fullChars / 3, `${sizeK}K prompt must be far smaller than FULL (${auto.text.length} vs ${meta.inputs.fullChars})`);
+    for (const token of protectedTokens) assert.ok(auto.text.includes(token), `${sizeK}K prompt missing protected token ${token}`);
+    if (expected === 'retrieval') {
+      assert.ok(auto.text.includes('RETRIEVAL MODE:'));
+      assert.ok(auto.text.includes('Primary retrieval path (MCP): call usb_context_get {projectId, recordId}'));
+      assert.ok(auto.text.includes('Use CLI only if MCP is unavailable'));
+      assert.ok(auto.text.indexOf('Primary retrieval path (MCP)') < auto.text.indexOf('Use CLI only if MCP is unavailable'), 'MCP must be presented before CLI fallback');
+    }
+
+    const full = core.formatAdaptiveResume(project, rec, { format: 'prompt', strategy: 'full' });
+    assert.equal(full.strategy.selected, 'full');
+    assert.deepEqual(full.manifest.skipped, []);
+    for (const token of protectedTokens) assert.ok(full.text.includes(token), `${sizeK}K FULL prompt missing protected token ${token}`);
+  }
   } finally {
     delete process.env.USB_CONTEXT_DIR;
     fs.rmSync(dataDir, { recursive: true, force: true });

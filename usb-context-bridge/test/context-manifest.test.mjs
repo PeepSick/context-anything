@@ -107,7 +107,10 @@ test('context manifest: skipped records carry id, title, relevance, and MCP+CLI 
       assert.ok(['normal:budget', 'low:budget'].includes(entry.relevance), `entry ${entry.id} relevance code`);
       assert.ok(entry.retrieval === 'usb_context_get+cli', `entry ${entry.id} needs MCP+CLI retrieval reference`);
     }
-    assert.ok(manifest.skipped.some((entry) => entry.kind === 'decision' && entry.title.includes('redactions=<n>')));
+    // Contract-signal decisions are always inline; routine decisions remain discoverable via the manifest.
+    assert.ok(prompt.includes('[DEC-002]') && prompt.includes('Output format contract: redactions=<n> and token= query key'), 'contract decision must be inline');
+    assert.ok(!manifest.skipped.some((entry) => entry.id === 'DEC-002'), 'contract decision must not be skipped');
+    assert.ok(manifest.skipped.some((entry) => entry.kind === 'decision' && entry.title.includes('Routine topic')));
     assert.ok(!manifest.skipped.some((entry) => entry.id === 'DEC-001' || entry.title.includes('PROTECTED_CRITICAL_DECISION')), 'critical decisions must never be retrieval-only');
 
     const warning = prompt.split('\n').find((line) => line.startsWith('[BUDGET WARNING'));
