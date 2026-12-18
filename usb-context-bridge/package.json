@@ -1,6 +1,6 @@
 {
   "name": "@peepsick/context-anything",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Switch Anything. Continue Everything. Local-first context portability and session continuity for AI agents.",
   "author": "PeepSick",
   "type": "module",

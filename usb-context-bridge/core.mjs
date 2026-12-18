@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { itemId, pendingItems } from './lib/items.mjs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
@@ -478,6 +479,13 @@ function checkRevision(project, expectedRevision) {
   }
 }
 
+function completeStep(taskState, step) {
+  taskState.completedSteps = [...(taskState.completedSteps || []), step];
+  if (Array.isArray(taskState.pendingSteps)) {
+    taskState.pendingSteps = taskState.pendingSteps.filter((s) => s !== step);
+  }
+}
+
 function applyTaskPatch(curTask, patch, sourceAgent) {
   const next = { ...curTask };
   const now = new Date().toISOString();
@@ -503,20 +511,41 @@ function applyTaskPatch(curTask, patch, sourceAgent) {
   for (const f of arrFields) {
     if (Array.isArray(patch[f])) next[f] = patch[f].map((x) => String(x));
   }
-  if (patch.addCompletedStep) {
-    next.completedSteps = [...(next.completedSteps || []), String(patch.addCompletedStep)];
-    if (Array.isArray(next.pendingSteps)) {
-      next.pendingSteps = next.pendingSteps.filter((s) => s !== String(patch.addCompletedStep));
+  const list = (v) => (v === undefined || v === null ? [] : [v].flat()).filter(Boolean).map(String);
+  const completeById = list(patch.completeStepId).map((id) => {
+    const item = pendingItems(next).find((p) => p.id === id);
+    if (!item) throw new Error(`No pending item with id "${id}".`);
+    return item.text;
+  });
+  for (const step of [...completeById, ...list(patch.addCompletedStep)]) {
+    completeStep(next, step);
+  }
+  for (const step of list(patch.addPendingStep)) {
+    next.pendingSteps = [...(next.pendingSteps || []), step];
+  }
+  for (const blocker of list(patch.addBlocker)) {
+    next.blockers = [...(next.blockers || []), blocker];
+  }
+  for (const blocker of list(patch.resolveBlocker)) {
+    next.blockers = (next.blockers || []).filter((b) => b !== blocker);
+  }
+  for (const text of list(patch.addQuestion)) {
+    const id = itemId('Q', text);
+    if (!(next.openQuestions || []).some((q) => q.id === id)) {
+      next.openQuestions = [...(next.openQuestions || []), { id, text, status: 'OPEN', answer: '', askedAt: now, closedAt: '' }];
     }
   }
-  if (patch.addPendingStep) {
-    next.pendingSteps = [...(next.pendingSteps || []), String(patch.addPendingStep)];
+  const closing = list(patch.closeQuestion);
+  if (patch.answer !== undefined && closing.length !== 1) {
+    throw new Error('An answer requires exactly one question to close.');
   }
-  if (patch.addBlocker) {
-    next.blockers = [...(next.blockers || []), String(patch.addBlocker)];
-  }
-  if (patch.resolveBlocker) {
-    next.blockers = (next.blockers || []).filter((b) => b !== String(patch.resolveBlocker));
+  for (const id of closing) {
+    if (!(next.openQuestions || []).some((q) => q.id === id && q.status !== 'CLOSED')) {
+      throw new Error(`No open question with id "${id}".`);
+    }
+    next.openQuestions = next.openQuestions.map((q) => (q.id === id
+      ? { ...q, status: 'CLOSED', answer: String(patch.answer ?? ''), closedAt: now }
+      : q));
   }
   if (patch.evidence && typeof patch.evidence === 'object') {
     next.verificationEvidence = [
@@ -598,7 +627,7 @@ export function updateTaskState(projectId, patch = {}, { expectedRevision = null
     const validated = validateProjectRecord(sealProjectRecord(project));
     assertNoSecrets(validated, 'task-update');
     atomicWriteJson(projectFilePath(safeId), validated);
-    return { taskState: validated.taskState, revision: validated.revision };
+    return { taskState: validated.taskState, revision: validated.revision, pendingItems: pendingItems(validated.taskState) };
   });
 }
 
@@ -1272,8 +1301,8 @@ export function restoreArchive(archiveFile, { projectId = null, expectedRevision
 }
 
 function buildCheckpointObject(project, { sourceAgent = 'manual', kind = 'manual', label = '', isProtected = false, summary = '', nextAction = '', completedStep = '', testResult = '', refreshGit = true } = {}) {
-  if (completedStep) {
-    project.taskState.completedSteps = [...(project.taskState.completedSteps || []), String(completedStep)];
+  for (const step of [completedStep || []].flat()) {
+    completeStep(project.taskState, String(step));
   }
   if (nextAction) {
     project.taskState.nextAction = String(nextAction);
@@ -1993,6 +2022,11 @@ function mergeProjects(existing, incoming) {
   const pending = [...new Set([...(existing.taskState?.pendingSteps || []), ...(incoming.taskState?.pendingSteps || [])])].filter(
     (s) => !completed.includes(s)
   );
+
+  const questions = new Map();
+  for (const q of [...(existing.taskState?.openQuestions || []), ...(incoming.taskState?.openQuestions || [])]) {
+    if (questions.get(q.id)?.status !== 'CLOSED') questions.set(q.id, q);
+  }
 
   // Preserve existing local workspace approval; never adopt untrusted incoming approvedWorkspaces or repoPath automatically.
   const existingRepo = existing.projectContext?.repoPath || '';

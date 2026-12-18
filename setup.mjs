@@ -310,24 +310,25 @@ if (isDirect) {
 /*__USB_BUNDLE_START_V3__
 ===FILE: __MANIFEST__.json===
 {
-  "package.json": "d64dd97e6712238f8d89b1d4f03c6dc2e0c6761527fc1644875bb2aaa85b29c0",
-  "core.mjs": "19b4f7a2344e4a5e4054f61e8149d17115641dc47b330e310d1a19fccc1588a7",
-  "cli.mjs": "343974b6c58ff63f913087a19a2e95c2d03e9d9761db13d2793b812a7e167ad4",
-  "server.mjs": "195d8724bbe8e20cf87b273800500b8426367b84e73a0edd460ddfcc8647db60",
-  "index.html": "8428c2f927c6c6db5503052038ac948c8a5c68f5457d6620d890ca16763bc627",
+  "package.json": "c918f3915cc7dd3264c0cc85392a18ce42f4a001929426c1fd48a6f298bcaf0f",
+  "core.mjs": "2ac420ee2141262c50f27455bc820b8727238042af0e736d9e28dda12cb69ad7",
+  "cli.mjs": "324c2aa89b80b408cd368a16784215e8cca2e607c24cce859cfac297be3635a9",
+  "server.mjs": "50e04d6cd1d759458124e5cd5bfbc7673a2f85ebf52e09e19f1da85eece77adb",
+  "index.html": "633ed18277c5c570c4aed10894b1ecba4b0722dd9f5cc3dea90c60675dc923c8",
   "lib/security.mjs": "14369deb4c2bfec3b15ff6c0d07506d9a3907745ac3cc21f4088bc3625b8529b",
   "lib/lock.mjs": "a84e678ef6d58e7b2967f2e71ad50d3a657c7cc24c86a94c4f9e037d74f559bf",
-  "lib/schema.mjs": "487e7810b7742ee52518ba2b1c9ee56da245d8033f30856a840d724e19dd4ddd",
-  "lib/git.mjs": "7ae4490a3d3f758ce9941aa2b836d86f80203bad8bbb7125c566f2505aaeb4c3",
-  "lib/compaction.mjs": "cc97637973d30aaff60f35155470e6fb70f0e0c2c2c38a3c23747329ffa0d364",
-  "lib/context-metrics.mjs": "b39775fd480ff936a54bddf19df1c6daf7184302261982743418124fd5490ca5",
+  "lib/schema.mjs": "1e020e68deef33df3c42cd1f8602d7299de6e1230bfcb843c2b0273353dc9ab0",
+  "lib/git.mjs": "c8e947df4cb9747b01e808339caa60846566a3b65e753bb7c6c1f1e178575c38",
+  "lib/compaction.mjs": "05e4db22d79a5acc0abf264d60769d604657260b75f604285124035dac7f2cbf",
+  "lib/items.mjs": "a2bdc6351907561ccbe3fa6ef703286d9ab9964aa7d34cd5c46896a8cf40bbca",
+  "lib/context-metrics.mjs": "3217fed0a1c7fbb6954762af97a05c2e2d150d6c4ab56c9625183883b4bf1634",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
-  "README.md": "f07c57334698d321b2a388f142b5edbf35d0baf139f215219d15c0244c7f8732",
-  "README.tr.md": "1f5c1ca135658458d8e80477cca1a8bd0abca77a97406aec5b3cb3ac1902195b",
+  "README.md": "03d8417bd4cd133ec24c71fd3329bb260e956ec18b21b6c17c2f610ce09355af",
+  "README.tr.md": "11fd36fd717644fb36134acb3cae3ec3a9b63020b379178fe8f5bdbdb872fa15",
   "USAGE.md": "fbcdac6793f0aca96ccb6cce979ed9ef77e58446ae832c8159d4b8461b58b9a0",
   "SECURITY.md": "af3d0688959e686570fbeb9a143439f3090e16fb5c61d1ae47aa76aa7b11634d",
-  "CHANGELOG.md": "b9918f31ec97ea096e0437cd83796d4808a6958a0f5081033f42adc3d4dda5a0",
+  "CHANGELOG.md": "747cf6a48ab345665094f760fca050b7bb4671b3720ade0584af3bae2dfc57ee",
   "PLATFORMS.md": "2877006fab0c007fa86a4983873d6ae8cd1100f5e4786a2d20e63ef650eaa11b",
   "THREAT_MODEL.md": "ac161e79093344949f4adc71be329e31e1c93affb0fbb74e3a08da1456d90f61",
   "RECOVERY.md": "1a3979bd087ef61d93c606a7f6ed653833c48672dc53a14be522a97c49c298d5",
@@ -337,7 +338,7 @@ if (isDirect) {
 ===FILE: package.json===
 {
   "name": "@peepsick/context-anything",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Switch Anything. Continue Everything. Local-first context portability and session continuity for AI agents.",
   "author": "PeepSick",
   "type": "module",
@@ -403,6 +404,7 @@ if (isDirect) {
 
 ===FILE: core.mjs===
 import fs from 'node:fs';
+import { itemId, pendingItems } from './lib/items.mjs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
@@ -882,6 +884,13 @@ function checkRevision(project, expectedRevision) {
   }
 }
 
+function completeStep(taskState, step) {
+  taskState.completedSteps = [...(taskState.completedSteps || []), step];
+  if (Array.isArray(taskState.pendingSteps)) {
+    taskState.pendingSteps = taskState.pendingSteps.filter((s) => s !== step);
+  }
+}
+
 function applyTaskPatch(curTask, patch, sourceAgent) {
   const next = { ...curTask };
   const now = new Date().toISOString();
@@ -907,20 +916,41 @@ function applyTaskPatch(curTask, patch, sourceAgent) {
   for (const f of arrFields) {
     if (Array.isArray(patch[f])) next[f] = patch[f].map((x) => String(x));
   }
-  if (patch.addCompletedStep) {
-    next.completedSteps = [...(next.completedSteps || []), String(patch.addCompletedStep)];
-    if (Array.isArray(next.pendingSteps)) {
-      next.pendingSteps = next.pendingSteps.filter((s) => s !== String(patch.addCompletedStep));
+  const list = (v) => (v === undefined || v === null ? [] : [v].flat()).filter(Boolean).map(String);
+  const completeById = list(patch.completeStepId).map((id) => {
+    const item = pendingItems(next).find((p) => p.id === id);
+    if (!item) throw new Error(`No pending item with id "${id}".`);
+    return item.text;
+  });
+  for (const step of [...completeById, ...list(patch.addCompletedStep)]) {
+    completeStep(next, step);
+  }
+  for (const step of list(patch.addPendingStep)) {
+    next.pendingSteps = [...(next.pendingSteps || []), step];
+  }
+  for (const blocker of list(patch.addBlocker)) {
+    next.blockers = [...(next.blockers || []), blocker];
+  }
+  for (const blocker of list(patch.resolveBlocker)) {
+    next.blockers = (next.blockers || []).filter((b) => b !== blocker);
+  }
+  for (const text of list(patch.addQuestion)) {
+    const id = itemId('Q', text);
+    if (!(next.openQuestions || []).some((q) => q.id === id)) {
+      next.openQuestions = [...(next.openQuestions || []), { id, text, status: 'OPEN', answer: '', askedAt: now, closedAt: '' }];
     }
   }
-  if (patch.addPendingStep) {
-    next.pendingSteps = [...(next.pendingSteps || []), String(patch.addPendingStep)];
+  const closing = list(patch.closeQuestion);
+  if (patch.answer !== undefined && closing.length !== 1) {
+    throw new Error('An answer requires exactly one question to close.');
   }
-  if (patch.addBlocker) {
-    next.blockers = [...(next.blockers || []), String(patch.addBlocker)];
-  }
-  if (patch.resolveBlocker) {
-    next.blockers = (next.blockers || []).filter((b) => b !== String(patch.resolveBlocker));
+  for (const id of closing) {
+    if (!(next.openQuestions || []).some((q) => q.id === id && q.status !== 'CLOSED')) {
+      throw new Error(`No open question with id "${id}".`);
+    }
+    next.openQuestions = next.openQuestions.map((q) => (q.id === id
+      ? { ...q, status: 'CLOSED', answer: String(patch.answer ?? ''), closedAt: now }
+      : q));
   }
   if (patch.evidence && typeof patch.evidence === 'object') {
     next.verificationEvidence = [
@@ -1002,7 +1032,7 @@ export function updateTaskState(projectId, patch = {}, { expectedRevision = null
     const validated = validateProjectRecord(sealProjectRecord(project));
     assertNoSecrets(validated, 'task-update');
     atomicWriteJson(projectFilePath(safeId), validated);
-    return { taskState: validated.taskState, revision: validated.revision };
+    return { taskState: validated.taskState, revision: validated.revision, pendingItems: pendingItems(validated.taskState) };
   });
 }
 
@@ -1676,8 +1706,8 @@ export function restoreArchive(archiveFile, { projectId = null, expectedRevision
 }
 
 function buildCheckpointObject(project, { sourceAgent = 'manual', kind = 'manual', label = '', isProtected = false, summary = '', nextAction = '', completedStep = '', testResult = '', refreshGit = true } = {}) {
-  if (completedStep) {
-    project.taskState.completedSteps = [...(project.taskState.completedSteps || []), String(completedStep)];
+  for (const step of [completedStep || []].flat()) {
+    completeStep(project.taskState, String(step));
   }
   if (nextAction) {
     project.taskState.nextAction = String(nextAction);
@@ -2398,6 +2428,11 @@ function mergeProjects(existing, incoming) {
     (s) => !completed.includes(s)
   );
 
+  const questions = new Map();
+  for (const q of [...(existing.taskState?.openQuestions || []), ...(incoming.taskState?.openQuestions || [])]) {
+    if (questions.get(q.id)?.status !== 'CLOSED') questions.set(q.id, q);
+  }
+
   // Preserve existing local workspace approval; never adopt untrusted incoming approvedWorkspaces or repoPath automatically.
   const existingRepo = existing.projectContext?.repoPath || '';
   const incomingRepo = incoming.projectContext?.repoPath || '';
@@ -2654,6 +2689,7 @@ import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import * as core from './core.mjs';
 import * as platforms from './lib/platforms.mjs';
+import { pendingItems, openQuestions } from './lib/items.mjs';
 import { readFileBounded, MAX_JSON_BYTES, writeGuardedOutput } from './lib/security.mjs';
 import { cleanupAbandonedTempFiles, acquireNamedLock, releaseNamedLock, readLockOwner } from './lib/lock.mjs';
 
@@ -2661,34 +2697,105 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_SCRIPT = path.join(__dirname, 'server.mjs');
 const PKG = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
 
+const BOOLEAN_FLAGS = new Set(['json', 'version', 'help', 'overwrite', 'new-task', 'protect', 'no-retrieval', 'force', 'full', 'critical', 'pin', 'allow-legacy', 'confirm', 'dry-run', 'allow-unsigned', 'detect', 'global', 'allow-global', 'read-only', 'apply', 'verify', 'rollback', 'remove', 'once', 'no-open', 'purge-data']);
+const REPEATABLE_FLAGS = new Set(['done', 'done-id', 'pending', 'blocker', 'resolve-blocker', 'file', 'criteria', 'dep', 'approval', 'question', 'close-question']);
+const NUMBER_FLAGS = new Set(['revision', 'max-chars', 'target-context-chars', 'interval', 'port', 'max-keep']);
+const GLOBAL_FLAGS = ['json', 'version', 'help'];
+const STRATEGY_FLAGS = 'strategy max-chars target-context-chars task-type no-retrieval out force';
+const COMMAND_FLAGS = {
+  doctor: '',
+  init: 'id name repo stack lang overwrite',
+  status: 'record',
+  task: 'objective status next agent done done-id pending blocker resolve-blocker file criteria dep approval test revision new-task question close-question answer',
+  checkpoint: 'agent kind label protect summary done next test revision',
+  resume: `format full ${STRATEGY_FLAGS}`,
+  export: `format full ${STRATEGY_FLAGS}`,
+  compact: STRATEGY_FLAGS,
+  decision: 'summary problem selected rejected rationale author critical pin tags supersedes revision',
+  reconcile: '',
+  history: '',
+  search: '',
+  validate: 'allow-legacy',
+  verify: '',
+  import: 'strategy confirm dry-run id allow-legacy password',
+  handoff: `to ${STRATEGY_FLAGS}`,
+  recover: 'checkpoint',
+  relocate: 'repo',
+  'approve-repo': '',
+  watch: 'interval once',
+  backup: 'out password force',
+  restore: 'strategy confirm id password allow-unsigned',
+  archives: '',
+  'restore-archive': 'project id',
+  platforms: 'detect',
+  setup: 'detect id global allow-global read-only dry-run apply verify rollback remove',
+  gc: 'dry-run apply max-keep',
+  dashboard: 'port project read-only no-open',
+  token: 'port',
+  revoke: 'confirm',
+  uninstall: 'confirm purge-data'
+};
+
 function parseArgs(argv) {
   const positionals = [];
   const flags = {};
+  const errors = [];
+  const set = (key, value) => {
+    if (REPEATABLE_FLAGS.has(key)) {
+      (flags[key] ||= []).push(value);
+    } else if (Object.hasOwn(flags, key)) {
+      errors.push(`--${key} was given more than once.`);
+    } else {
+      flags[key] = value;
+    }
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
       const eqIdx = a.indexOf('=');
-      if (eqIdx !== -1) {
-        flags[a.slice(2, eqIdx)] = a.slice(eqIdx + 1);
+      const key = eqIdx === -1 ? a.slice(2) : a.slice(2, eqIdx);
+      let value = eqIdx === -1 ? undefined : a.slice(eqIdx + 1);
+      const next = argv[i + 1];
+      if (BOOLEAN_FLAGS.has(key)) {
+        if (value === undefined && (next === 'true' || next === 'false')) {
+          value = next;
+          i++;
+        }
+        if (value !== undefined && value !== 'true' && value !== 'false') errors.push(`--${key} takes no value (or true/false).`);
+        set(key, value !== 'false');
         continue;
       }
-      const key = a.slice(2);
-      const next = argv[i + 1];
-      if (next !== undefined && !next.startsWith('--')) {
-        flags[key] = next;
+      if (value === undefined && next !== undefined && !next.startsWith('--')) {
+        value = next;
         i++;
-      } else {
-        flags[key] = true;
       }
+      if (value === undefined) errors.push(`--${key} requires a value.`);
+      else set(key, value);
     } else if (a === '-v') {
       flags.version = true;
     } else if (a === '-h') {
       flags.help = true;
+    } else if (a.startsWith('-') && a.length > 1) {
+      errors.push(`Unknown option "${a}".`);
     } else {
       positionals.push(a);
     }
   }
-  return { positionals, flags };
+  return { positionals, flags, errors };
+}
+
+function validateArgs(cmd, flags, errors) {
+  const known = Object.hasOwn(COMMAND_FLAGS, cmd);
+  const allowed = new Set([...GLOBAL_FLAGS, ...(known ? COMMAND_FLAGS[cmd].split(' ') : [])]);
+  const unknown = known ? Object.keys(flags).filter((k) => !allowed.has(k)) : [];
+  const problems = [
+    ...unknown.map((k) => `Unknown option "--${k}" for "${cmd}".`),
+    ...errors.filter((e) => !unknown.some((k) => e.startsWith(`--${k} `))),
+    ...Object.keys(flags).filter((k) => NUMBER_FLAGS.has(k) && !Number.isFinite(Number(flags[k]))).map((k) => `--${k} must be a number.`)
+  ];
+  if (problems.length) {
+    throw new Error(`${problems.join(' ')} Run "context-anything --help" for usage.`);
+  }
 }
 
 function out(data, asJson) {
@@ -2712,6 +2819,14 @@ function elapsedMs(startedAt) {
 
 function writeUserOutput(outArg, content, force = false) {
   return writeGuardedOutput(outArg, content, { force, mode: 0o600 });
+}
+
+function printOpenItems(taskState) {
+  const lines = [
+    ...pendingItems(taskState).map((p) => `  pending  ${p.id}  ${p.text}`),
+    ...openQuestions(taskState).map((q) => `  question ${q.id}  ${q.text}`)
+  ];
+  if (lines.length) out(lines.join('\n'), false);
 }
 
 function printMetrics(metrics, label) {
@@ -2757,9 +2872,14 @@ Commands:
   init       [--id id] [--name name] [--repo .] [--stack "..."] [--lang en|tr] [--overwrite]
   status     [projectId] [--record recordId] [--json]
                                          List projects, inspect status, or fetch one targeted record
-  task       <projectId> [flags]         Update structured task fields (--objective, --next, --done, --blocker, etc.)
+  task       <projectId> [flags]         Update structured task fields:
+                                         --objective --status --next --agent --test --new-task
+                                         Repeatable: --done --done-id --pending --blocker --resolve-blocker
+                                         --file --criteria --dep --approval --question --close-question
+                                         Close a question with its answer: --close-question <id> --answer "..."
   checkpoint <projectId> --agent <name>  Create a SHA-256 verified checkpoint (--label, --protect)
-  decision   <projectId> --summary ...   Record a technical decision (--selected, --rationale, --critical, --pin)
+  decision   <projectId> --summary ... --selected ... --rationale ...
+                                         Record a technical decision (--rejected, --critical, --pin)
   resume     <projectId> [--format markdown|prompt|json] [--strategy auto|full|compact|retrieval|hybrid]
              [--target-context-chars N] [--task-type type] [--max-chars N] [--out file] [--force]
   compact    <projectId> [--strategy auto|full|compact|retrieval|hybrid] [--max-chars N] [--out file] [--json] [--force]
@@ -3028,8 +3148,9 @@ function runWatch(projectId, intervalSec = 60, once = false, asJson = false) {
 }
 
 async function main() {
-  const { positionals, flags } = parseArgs(process.argv.slice(2));
+  const { positionals, flags, errors } = parseArgs(process.argv.slice(2));
   const cmd = positionals[0];
+  validateArgs(cmd, flags, errors);
   const asJson = Boolean(flags.json);
 
   if (flags.version || cmd === 'version' || cmd === '--version') {
@@ -3085,6 +3206,7 @@ async function main() {
         console.log(`Preflight: ${rec.status}${rec.notes.length ? ' — ' + rec.notes.join('; ') : ''}`);
         console.log(`Objective: ${project.taskState.objective || '-'}`);
         console.log(`Next Action: ${project.taskState.nextAction || '-'}`);
+        printOpenItems(project.taskState);
         console.log(
           `Git: ${rec.liveGit.available ? `${rec.liveGit.branch} @ ${rec.liveGit.commitSha.slice(0, 8)} (${rec.liveGit.dirtyCount} dirty, fp=${rec.liveGit.worktreeFingerprint.slice(0, 10)})` : rec.liveGit.reason}`
         );
@@ -3112,34 +3234,41 @@ async function main() {
       if (flags.status !== undefined) patch.status = String(flags.status);
       if (flags.next !== undefined) patch.nextAction = String(flags.next);
       if (flags.agent !== undefined) patch.assignedAgent = String(flags.agent);
-      if (flags.done !== undefined) patch.addCompletedStep = String(flags.done);
-      if (flags.pending !== undefined) patch.addPendingStep = String(flags.pending);
-      if (flags.blocker !== undefined) patch.addBlocker = String(flags.blocker);
-      if (flags['resolve-blocker'] !== undefined) patch.resolveBlocker = String(flags['resolve-blocker']);
-      if (flags.file !== undefined) {
-        const cur = core.loadProject(id);
-        patch.relevantFiles = [...new Set([...(cur.taskState.relevantFiles || []), String(flags.file)])];
-      }
-      if (flags.criteria !== undefined) {
-        const cur = core.loadProject(id);
-        patch.acceptanceCriteria = [...new Set([...(cur.taskState.acceptanceCriteria || []), String(flags.criteria)])];
-      }
-      if (flags.dep !== undefined) {
-        const cur = core.loadProject(id);
-        patch.dependencies = [...new Set([...(cur.taskState.dependencies || []), String(flags.dep)])];
-      }
-      if (flags.approval !== undefined) {
-        const cur = core.loadProject(id);
-        patch.requiredApprovals = [...new Set([...(cur.taskState.requiredApprovals || []), String(flags.approval)])];
+      if (flags.done !== undefined) patch.addCompletedStep = flags.done;
+      if (flags['done-id'] !== undefined) patch.completeStepId = flags['done-id'];
+      if (flags.pending !== undefined) patch.addPendingStep = flags.pending;
+      if (flags.blocker !== undefined) patch.addBlocker = flags.blocker;
+      if (flags['resolve-blocker'] !== undefined) patch.resolveBlocker = flags['resolve-blocker'];
+      if (flags.question !== undefined) patch.addQuestion = flags.question;
+      if (flags['close-question'] !== undefined) patch.closeQuestion = flags['close-question'];
+      if (flags.answer !== undefined) patch.answer = String(flags.answer);
+      const appended = { file: 'relevantFiles', criteria: 'acceptanceCriteria', dep: 'dependencies', approval: 'requiredApprovals' };
+      for (const [flag, field] of Object.entries(appended)) {
+        if (flags[flag] !== undefined) {
+          const cur = core.loadProject(id);
+          patch[field] = [...new Set([...(cur.taskState[field] || []), ...flags[flag]])];
+        }
       }
       if (flags.test !== undefined) patch.testResult = String(flags.test);
+      if (!Object.keys(patch).length && !flags['new-task']) {
+        throw new Error('Nothing to update. Pass at least one task option, e.g. --done, --pending or --next.');
+      }
 
+      const unmatched = flags.done
+        ? flags.done.filter((step) => !(core.loadProject(id).taskState.pendingSteps || []).includes(step))
+        : [];
+      const hadPending = flags.done ? core.loadProject(id).taskState.pendingSteps?.length > 0 : false;
       const res = core.updateTaskState(id, patch, {
         expectedRevision: flags.revision !== undefined ? Number(flags.revision) : null,
         sourceAgent: flags.agent || 'cli',
         newTask: Boolean(flags['new-task'])
       });
-      out(asJson ? res : `Task updated (rev ${res.revision}): ${res.taskState.status} | next: ${res.taskState.nextAction || '-'}`, asJson);
+      if (hadPending && unmatched.length) {
+        console.error(`Note: ${unmatched.length} --done value(s) matched no pending item and were added as completed. To close a pending item use --done-id <id>.`);
+      }
+      if (asJson) return out(res, true);
+      out(`Task updated (rev ${res.revision}): ${res.taskState.status} | next: ${res.taskState.nextAction || '-'}`, false);
+      printOpenItems(res.taskState);
       break;
     }
 
@@ -3154,7 +3283,7 @@ async function main() {
         label: flags.label || '',
         isProtected: Boolean(flags.protect),
         summary: flags.summary || '',
-        completedStep: flags.done || '',
+        completedStep: flags.done || [],
         nextAction: flags.next || '',
         testResult: flags.test || '',
         expectedRevision: flags.revision !== undefined ? Number(flags.revision) : null
@@ -3790,7 +3919,11 @@ export const MCP_TOOLS = [
         status: { type: 'string', enum: ['PENDING', 'IN_PROGRESS', 'BLOCKED', 'REVIEW', 'COMPLETED', 'CANCELLED'] },
         nextAction: { type: 'string' },
         addCompletedStep: { type: 'string' },
+        completeStepId: { type: 'string', description: 'ID of a pending item (P-xxxxxxxx) to mark completed.' },
         addPendingStep: { type: 'string' },
+        addQuestion: { type: 'string', description: 'Record an open question.' },
+        closeQuestion: { type: 'string', description: 'ID of an open question (Q-xxxxxxxx) to close.' },
+        answer: { type: 'string', description: 'Answer for the question being closed.' },
         addBlocker: { type: 'string' },
         resolveBlocker: { type: 'string' },
         acceptanceCriteria: { type: 'array', items: { type: 'string' } },
@@ -5461,9 +5594,14 @@ if (isDirectRun) {
             <div class="metric-note">estimated tokens</div>
           </div>
           <div class="metric-tile saved" id="mSavedTile">
-            <div class="metric-label" id="mSavedLabel">Estimated Tokens Saved</div>
+            <div class="metric-label" id="mSavedLabel">Estimated Size Reduction</div>
             <div class="metric-value" id="mTokensSaved">—</div>
-            <div class="metric-note" id="mTokensSavedNote">tokens</div>
+            <div class="metric-note" id="mTokensSavedNote">estimated tokens, vs stored record</div>
+          </div>
+          <div class="metric-tile">
+            <div class="metric-label">Measured Token Savings</div>
+            <div class="metric-value metric-text" id="mMeasuredSavings">Not measured</div>
+            <div class="metric-note">needs real model usage data</div>
           </div>
           <div class="metric-tile" id="mReductionTile">
             <div class="metric-label">Reduction Percentage</div>
@@ -5773,8 +5911,8 @@ if (isDirectRun) {
     $('mSavedTile').classList.remove('negative');
     $('mReductionTile').classList.remove('negative');
     $('mTypeTile').classList.remove('exact');
-    $('mSavedLabel').textContent = 'Estimated Tokens Saved';
-    $('mTokensSavedNote').textContent = 'tokens';
+    $('mSavedLabel').textContent = 'Estimated Size Reduction';
+    $('mTokensSavedNote').textContent = 'estimated tokens, vs stored record';
     $('mReductionNote').textContent = 'reduction';
     $('mTargetModel').textContent = 'Target model: —';
     $('mMeasurementNote').textContent = 'same estimator both sides';
@@ -5827,13 +5965,13 @@ if (isDirectRun) {
     const isExact = /^exact$/i.test(type);
     $('mOrigTokens').textContent = formatMetricInt(m.originalContextTokens);
     $('mOptTokens').textContent = formatMetricInt(m.optimizedContextTokens);
-    $('mSavedLabel').textContent = isExact ? 'Tokens Saved' : 'Estimated Tokens Saved';
+    $('mSavedLabel').textContent = isExact ? 'Size Reduction' : 'Estimated Size Reduction';
 
     const saved = Number(m.tokensSaved);
     const savedNegative = Number.isFinite(saved) && saved < 0;
     $('mTokensSaved').textContent = formatMetricSignedInt(saved);
     $('mSavedTile').classList.toggle('negative', savedNegative);
-    $('mTokensSavedNote').textContent = savedNegative ? 'tokens (context grew)' : 'tokens saved';
+    $('mTokensSavedNote').textContent = savedNegative ? 'estimated tokens (context grew)' : 'estimated tokens, vs stored record';
 
     const pct = Number(m.reductionPercentage);
     let pctText = '—';
@@ -6140,7 +6278,7 @@ if (isDirectRun) {
     const status = activeRecon?.status || 'UNVERIFIED';
     const badge = $('reconBadge');
     badge.textContent = status;
-    badge.className = 'badge ' + (status === 'READY' ? 'ok' : (status === 'READY_WITH_LIMITATIONS' || status === 'STALE_CONTEXT' || status === 'WORKTREE_CHANGED' || status === 'NO_CHECKPOINT') ? 'warn' : 'err');
+    badge.className = 'badge ' + (status === 'READY' ? 'ok' : (status === 'READY_WITH_LIMITATIONS' || status === 'STALE_CONTEXT' || status === 'WORKTREE_CHANGED' || status === 'NO_CHECKPOINT' || status === 'NO_GIT') ? 'warn' : 'err');
 
     const pf = $('preflightInfo');
     pf.replaceChildren();
@@ -8092,6 +8230,17 @@ export function validateProjectRecord(project) {
     assertStringArray(project.taskState.dependencies, 'taskState.dependencies');
     assertStringArray(project.taskState.relevantFiles, 'taskState.relevantFiles');
     assertStringArray(project.taskState.requiredApprovals, 'taskState.requiredApprovals');
+    const questions = project.taskState.openQuestions;
+    if (questions !== undefined) {
+      if (!Array.isArray(questions) || questions.length > 500) {
+        throw new Error('taskState.openQuestions must be an array of at most 500 items.');
+      }
+      questions.forEach((q, i) => {
+        assertString(q?.id, `taskState.openQuestions[${i}].id`, { required: true, maxLen: 64 });
+        assertString(q.text, `taskState.openQuestions[${i}].text`, { required: true, maxLen: 4000 });
+        assertString(q.answer, `taskState.openQuestions[${i}].answer`, { maxLen: 4000 });
+      });
+    }
   }
 
   if (!Array.isArray(project.decisions)) {
@@ -8229,7 +8378,8 @@ function runGit(repoPath, args, timeoutMs = DEFAULT_GIT_TIMEOUT_MS) {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
     timeout: timeoutMs,
-    maxBuffer: 4 * 1024 * 1024
+    maxBuffer: 4 * 1024 * 1024,
+    env: { ...process.env, LC_ALL: 'C' }
   });
 }
 
@@ -8272,6 +8422,16 @@ function hashFileBounded(fullPath) {
     return crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
   } catch {
     return 'UNREADABLE';
+  }
+}
+
+function hasGitEntry(dir) {
+  let current = path.resolve(dir);
+  for (;;) {
+    if (fs.existsSync(path.join(current, '.git'))) return true;
+    const parent = path.dirname(current);
+    if (parent === current) return false;
+    current = parent;
   }
 }
 
@@ -8428,6 +8588,10 @@ export function inspectGitRepo(repoPath, {
   } catch (err) {
     const isTimeout = err.code === 'ETIMEDOUT' || /ETIMEDOUT|timed out/i.test(err.message || '');
     const isMissingGit = err.code === 'ENOENT';
+    // A folder with no .git anywhere above it is a plain project, not a broken or wrong workspace.
+    if (/not a git repository/i.test(String(err.stderr || err.message || '')) && !hasGitEntry(repoPath)) {
+      return { available: false, code: 'NOT_GIT_REPO', reason: 'This folder is not a Git repository.' };
+    }
     return {
       available: false,
       code: isTimeout ? 'GIT_TIMEOUT' : isMissingGit ? 'GIT_UNAVAILABLE' : 'GIT_ERROR',
@@ -8487,6 +8651,11 @@ export function reconcileProjectState(project, { timeoutMs = DEFAULT_GIT_TIMEOUT
         : 'No checkpoint recorded and no repository path configured.'
     );
     return { projectId: project.projectId, status, notes, latestCheckpoint: latestCp ? summarizeCp(latestCp) : null, liveGit };
+  }
+
+  if (liveGit.code === 'NOT_GIT_REPO' && !latestCp?.workingState?.commitSha) {
+    notes.push('NO_GIT: file changes cannot be verified automatically; check files and tests yourself.');
+    return { projectId: project.projectId, status: 'NO_GIT', notes, latestCheckpoint: latestCp ? summarizeCp(latestCp) : null, liveGit };
   }
 
   if (!liveGit.available) {
@@ -8590,6 +8759,7 @@ function summarizeCp(cp) {
 }
 
 ===FILE: lib/compaction.mjs===
+import { pendingItems, openQuestions, answeredQuestions } from './items.mjs';
 import { assertNoSecrets } from './security.mjs';
 
 const CONTRACT_SIGNAL_RE = /(output format|format detail|pipeline contract|suffix|prefix|query key|required format|contract)/i;
@@ -8683,6 +8853,15 @@ function formatCompactDecisionLine(d) {
   return `* ${tag}[${inlineUntrusted(d.id)}] ${inlineUntrusted(d.summary)}: ${inlineUntrusted(d.selectedApproach)} (Rejected: ${inlineUntrusted(d.rejectedAlternatives)} | Why: ${inlineUntrusted(d.rationale)})`;
 }
 
+function questionLines(taskState) {
+  const open = openQuestions(taskState);
+  const answered = answeredQuestions(taskState);
+  return [
+    open.length ? `OPEN QUESTIONS: ${inlineUntrustedList(open.map((q) => `[${q.id}] ${q.text}`), ' | ')}` : '',
+    answered.length ? `ANSWERED QUESTIONS: ${inlineUntrustedList(answered.map((q) => `${q.text} => ${q.answer || 'closed without an answer'}`), ' | ')}` : ''
+  ].filter(Boolean);
+}
+
 export function budgetInsufficientError(requiredChars, budget, items = []) {
   const itemList = items.length ? items.join(', ') : 'protected context';
   const err = new Error(
@@ -8740,8 +8919,9 @@ export function formatMarkdownResume(project, reconciliation, { maxChars = null 
     ? project.taskState.completedSteps.map((s) => `- [x] ${inlineUntrusted(s)}`).join('\n')
     : '- None yet.';
   const pendingMd = project.taskState?.pendingSteps?.length
-    ? project.taskState.pendingSteps.map((s) => `- [ ] ${inlineUntrusted(s)}`).join('\n')
+    ? pendingItems(project.taskState).map((p) => `- [ ] \`${p.id}\` ${inlineUntrusted(p.text)}`).join('\n')
     : '- None specified.';
+  const questionsMd = questionLines(project.taskState).join('\n');
 
   const testStatus = computeEffectiveTestStatus(project, reconciliation);
   const preflightNotes = inlineUntrustedList(reconciliation.notes, '; ', '');
@@ -8785,6 +8965,7 @@ export function formatMarkdownResume(project, reconciliation, { maxChars = null 
     ``,
     `### Pending Steps`,
     pendingMd,
+    questionsMd,
     ``,
     `## 4. Technical Decisions (${orderedDecisions.length} active${supersededCount ? `, ${supersededCount} superseded/deprecated` : ''})`,
     decisionsMd,
@@ -8841,6 +9022,7 @@ function renderProtectedMarkdownResume(project, reconciliation) {
     `- **Acceptance Criteria:** ${inlineUntrustedList(project.taskState?.acceptanceCriteria)}`,
     `- **Blockers:** ${inlineUntrustedList(project.taskState?.blockers, '; ', 'None')}`,
     `- **Required Approvals:** ${inlineUntrustedList(project.taskState?.requiredApprovals, '; ', 'None')}`,
+    ...questionLines(project.taskState),
     ``,
     `## 4. Protected Technical Decisions (${protectedCtx.pinnedOrCritical.length})`,
     decisionsMd,
@@ -8978,7 +9160,8 @@ function planCompactPrompt(project, reconciliation, { maxChars = 12000, strategy
     protectedCtx.unresolvedErrors.length ? `UNRESOLVED ERRORS: ${inlineUntrustedList(protectedCtx.unresolvedErrors, '; ', 'None')}` : '',
     protectedCtx.failedEvidence.length ? `FAILED VERIFICATIONS: ${inlineUntrustedList(protectedCtx.failedEvidence, '; ', 'None')}` : '',
     protectedCtx.verificationStatus && protectedCtx.verificationStatus !== 'UNVERIFIED' ? `VERIFICATION: ${inlineUntrusted(protectedCtx.verificationStatus)}` : '',
-    `PENDING: ${inlineUntrustedList(project.taskState?.pendingSteps, ' | ')}`,
+    `PENDING: ${inlineUntrustedList(pendingItems(project.taskState).map((p) => `[${p.id}] ${p.text}`), ' | ')}`,
+    ...questionLines(project.taskState),
     `GIT: ${reconciliation.liveGit?.available ? `${codeSafe(reconciliation.liveGit.branch)} @ ${codeSafe(reconciliation.liveGit.commitSha.slice(0, 8))} (${reconciliation.liveGit.dirtyCount} dirty, fp=${codeSafe(reconciliation.liveGit.worktreeFingerprint.slice(0, 10))})` : `${codeSafe(project.workingState?.branch)} @ ${codeSafe(project.workingState?.commitSha)} (UNVERIFIED)`}`,
     `TEST (${testStatus}): ${inlineUntrusted(project.workingState?.lastTestResult || 'Not verified')}`,
     protectedCtx.protectedCheckpoints.length
@@ -9174,6 +9357,7 @@ export function searchProjectContext(project, query) {
   (project.taskState?.completedSteps || []).forEach((s, i) => check('completedStep', `completed[${i}]`, s));
   (project.taskState?.pendingSteps || []).forEach((s, i) => check('pendingStep', `pending[${i}]`, s));
   (project.taskState?.blockers || []).forEach((s, i) => check('blocker', `blocker[${i}]`, s));
+  (project.taskState?.openQuestions || []).forEach((item) => check('question', item.id, `${item.text} ${item.answer || ''}`));
   check('architecture', 'projectContext.architectureSummary', project.projectContext?.architectureSummary);
 
   for (const d of project.decisions || []) {
@@ -9594,7 +9778,7 @@ export function extractProjectRecord(project, recordId) {
   const checkpoint = (project.checkpoints || []).find((cp) => String(cp.checkpointId) === id);
   if (checkpoint) return { kind: 'checkpoint', id: checkpoint.checkpointId, record: checkpoint };
   const queries = [
-    ['taskState', ['objective', 'nextAction', 'status', 'completedSteps', 'pendingSteps', 'blockers', 'acceptanceCriteria', 'dependencies', 'relevantFiles', 'requiredApprovals', 'verificationEvidence', 'assignedAgent', 'lastUpdateSource', 'lastUpdateTimestamp']],
+    ['taskState', ['objective', 'nextAction', 'status', 'completedSteps', 'pendingSteps', 'openQuestions', 'blockers', 'acceptanceCriteria', 'dependencies', 'relevantFiles', 'requiredApprovals', 'verificationEvidence', 'assignedAgent', 'lastUpdateSource', 'lastUpdateTimestamp']],
     ['projectContext', ['projectInstructions', 'knownLimitations', 'architectureSummary', 'stack', 'buildCommand', 'testCommand']],
     ['userContext', ['preferredLanguage', 'codingStyle', 'testingExpectations', 'approvalRules']],
     ['workingState', ['branch', 'commitSha', 'dirtyFiles', 'worktreeFingerprint', 'verificationStatus', 'lastTestResult', 'unresolvedErrors']]
@@ -9618,6 +9802,32 @@ export function extractProjectRecord(project, recordId) {
   const ev = (project.taskState?.verificationEvidence || []).find((e) => e && e.id === id);
   if (ev) return { kind: 'verificationEvidence', id, record: ev };
   return null;
+}
+
+===FILE: lib/items.mjs===
+// Stable identifiers for task items and open questions.
+//
+// The ID is derived from the item text, so records written by 0.3.0 get IDs
+// without any migration and the stored shape of pendingSteps stays a string
+// array. An item keeps its ID for as long as its text is unchanged.
+import crypto from 'node:crypto';
+
+export const ANSWERED_QUESTION_LIMIT = 5;
+
+export function itemId(prefix, text) {
+  return `${prefix}-${crypto.createHash('sha256').update(String(text), 'utf8').digest('hex').slice(0, 8)}`;
+}
+
+export function pendingItems(taskState) {
+  return (taskState?.pendingSteps || []).map((text) => ({ id: itemId('P', text), text }));
+}
+
+export function openQuestions(taskState) {
+  return (taskState?.openQuestions || []).filter((q) => q.status !== 'CLOSED');
+}
+
+export function answeredQuestions(taskState) {
+  return (taskState?.openQuestions || []).filter((q) => q.status === 'CLOSED').slice(-ANSWERED_QUESTION_LIMIT);
 }
 
 ===FILE: lib/context-metrics.mjs===
@@ -9686,6 +9896,8 @@ export function measureContextTransfer({
     originalContextTokens,
     optimizedContextTokens,
     tokensSaved,
+    // tokensSaved compares text sizes only. Real usage is not observed here.
+    measuredTokensSaved: null,
     reductionPercentage,
     originalContextSizeKb: round(originalBytes / 1024, 2),
     optimizedContextSizeKb: round(optimizedBytes / 1024, 2),
@@ -9733,10 +9945,10 @@ export function formatContextMetricsLine(metrics, label = null) {
       ? `${Math.abs(pct)}% increase`
       : '0% reduction';
   const measurementType = m.measurementType || 'Estimated';
-  const savedLabel = String(measurementType).toLowerCase() === 'estimated' ? 'Estimated Tokens Saved' : 'Tokens Saved';
+  const savedLabel = String(measurementType).toLowerCase() === 'estimated' ? 'Estimated size reduction' : 'Size reduction';
   const savedSuffix = Number(m.tokensSaved) < 0 ? ' (context grew)' : '';
   const transferLabel = label || m.transferType || 'optimized';
-  return `Context: ~${orig} tokens → ${transferLabel} ~${opt} tokens (${pctLabel}) | ${savedLabel}: ~${saved} tokens${savedSuffix} | Size: ${formatKb(m.originalContextSizeKb)} → ${formatKb(m.optimizedContextSizeKb)} | Time: ${round(m.processingTimeMs, 2)} ms | ${measurementType} | Tokenizer: ${m.tokenizer || 'approxTokens'} | Target model: ${m.targetModel || 'model-agnostic'}`;
+  return `Context: ~${orig} tokens → ${transferLabel} ~${opt} tokens (${pctLabel}) | ${savedLabel}: ~${saved} tokens${savedSuffix} (not measured token savings) | Size: ${formatKb(m.originalContextSizeKb)} → ${formatKb(m.optimizedContextSizeKb)} | Time: ${round(m.processingTimeMs, 2)} ms | ${measurementType} | Tokenizer: ${m.tokenizer || 'approxTokens'} | Target model: ${m.targetModel || 'model-agnostic'}`;
 }
 
 // Merge metrics as nested/top-level JSON fields plus a human-readable summary for MCP/HTTP clients.
@@ -10343,7 +10555,7 @@ Context budgets and storage limits are enforced in characters or bytes; `--max-c
 
 ## Real-Time Context Transfer Metrics
 
-Every CLI transfer, MCP response, HTTP export/checkpoint response and dashboard transfer reports: Original Context Tokens, Optimized Context Tokens, Estimated Tokens Saved (shown as Tokens Saved when Measurement Type is Exact), Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model and Measurement Type.
+Every CLI transfer, MCP response, HTTP export/checkpoint response and dashboard transfer reports: Original Context Tokens, Optimized Context Tokens, Estimated Size Reduction in tokens (the text size difference against the stored project record, **not** measured token savings; `measuredTokensSaved` is `null` because real model usage is not observed), Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model and Measurement Type.
 
 Counts are currently **Estimated**: both original and optimized context use the same local `approxTokens` estimator (`ceil(characters / 4)` after normalizing CRLF/CR line endings), because no model tokenizer is bundled in the zero-dependency package. Estimated values are character-based approximations and can differ from a real model tokenizer. Against provider-reported token counts from Claude Code in our benchmark (12 samples with Claude Haiku 5.5; a 4-sample Claude Sonnet 5.5 cross-check showed the same direction), `approxTokens` systematically underestimated real tokens: on average by 36% for pretty JSON, 35% for English prose, 43% for JavaScript code and 51% for Turkish (overall mean absolute error 41%, worst case 52%; real tokens were 1.4–2.1× the estimate in the measured samples). Reduction is shown as a positive percentage (`(88.8% reduction)` in the CLI line, `88.8%` in the dashboard); when the optimized context is larger, the increase is shown separately as `36.4% increase` instead of being hidden. In JSON output, `reductionPercentage` stays positive for a reduction and negative for an increase. Measurement is local and offline with no external network call or paid API; metrics are not presented as API-cost savings. Reduction percentages describe these estimated counts, not measured provider token usage or cost savings. If compaction leaves out detail, the full project record is available through the `usb_context_get` MCP tool (or `context-anything export <id> --format json --full` in the CLI).
 
@@ -10439,7 +10651,7 @@ Bağlam bütçeleri ve depolama sınırları karakter veya byte üzerinden uygul
 
 ## Real-Time Context Transfer Metrics
 
-Her CLI aktarımı, MCP yanıtı, HTTP dışa aktarma/checkpoint yanıtı ve panel aktarımı şu metrikleri gösterir: Original Context Tokens, Optimized Context Tokens, Estimated Tokens Saved (Measurement Type Exact olduğunda Tokens Saved olarak gösterilir), Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model ve Measurement Type.
+Her CLI aktarımı, MCP yanıtı, HTTP dışa aktarma/checkpoint yanıtı ve panel aktarımı şu metrikleri gösterir: Original Context Tokens, Optimized Context Tokens, Estimated Size Reduction (token cinsinden; saklanan proje kaydına göre metin boyutu farkıdır, ölçülmüş token tasarrufu **değildir**; gerçek model kullanımı gözlenmediği için `measuredTokensSaved` değeri `null`dır), Reduction Percentage, Original Context Size (KB), Optimized Context Size (KB), Processing Time (ms), Tokenizer / Target Model ve Measurement Type.
 
 Sayımlar şimdilik **Estimated** olarak işaretlenir: orijinal ve optimize bağlam aynı yerel `approxTokens` tahmin edicisiyle ölçülür (`ceil(karakter sayısı / 4)`, CRLF/CR satır sonları normalize edilerek); çünkü sıfır bağımlılıklı pakette model tokenizer'ı yoktur. Estimated değerler karaktere dayalı tahminlerdir ve gerçek bir model tokenizer'ından farklı olabilir. Claude Code üzerinden sağlayıcı-raporlu token sayılarıyla yapılan benchmark'ımızda (Claude Haiku 5.5 ile 12 örnek; Claude Sonnet 5.5 ile 4 örnekli çapraz kontrol de aynı yönü gösterdi), `approxTokens` gerçek token sayısını sistematik olarak düşük gösterdi: ortalama olarak pretty JSON'da %36, İngilizce düz metinde %35, JavaScript kodunda %43 ve Türkçede %51 (genel ortalama mutlak hata %41, en kötü durum %52; gerçek token sayısı ölçtüğümüz örneklerde tahminin 1,4–2,1 katıydı). Azalma pozitif yüzde olarak gösterilir (CLI satırında `(88.8% reduction)`, panelde `88.8%`); bağlam büyüdüğünde artış gizlenmeden ayrıca `36.4% increase` olarak gösterilir. JSON çıktısında `reductionPercentage` azalmada pozitif, büyümede negatif kalır. Ölçüm yerel ve çevrimdışıdır; harici ağ çağrısı veya ücretli API kullanılmaz; metrikler API maliyet tasarrufu olarak sunulmaz. Azalma yüzdeleri bu tahmini sayımları yansıtır; sağlayıcı tarafından ölçülen token kullanımı veya maliyet tasarrufu değildir. Atlanan ayrıntılar için tam proje kaydına `usb_context_get` MCP aracıyla (veya CLI'da `context-anything export <id> --format json --full` ile) erişilebilir.
 
@@ -10552,6 +10764,21 @@ Please report security issues privately using GitHub's private vulnerability rep
 
 ===FILE: CHANGELOG.md===
 # Changelog
+
+## [0.3.1]
+
+### Fixed
+- Repeated options such as `--done a --done b` are all applied; before, only the last one was kept.
+- Unknown options, missing values, non-numeric numbers, repeated single-value options and a `task` call with nothing to change now fail with an error instead of reporting success. **Scripts that relied on options being silently ignored will now fail.**
+- A folder without Git reports `NO_GIT` with a plain verification warning instead of `WORKSPACE_MISMATCH` and a raw `git` error. A project that had a Git baseline and lost it still reports `WORKSPACE_MISMATCH`.
+- `checkpoint --done` removes the matching pending item, as `task --done` does.
+
+### Added
+- Pending items have stable IDs (`P-xxxxxxxx`) shown by `status`, `task` and resume output; close them with `task --done-id <id>`. IDs are derived from the item text, so 0.3.0 records need no migration.
+- Open questions: `task --question "..."`, then `--close-question <id> --answer "..."`. Also available through `usb_context_update_task`.
+
+### Changed
+- The size estimate is labelled "Estimated size reduction" and is no longer presented as tokens saved. The dashboard shows "Measured Token Savings: Not measured" separately, and JSON metrics add `measuredTokensSaved: null` (existing fields are unchanged).
 
 ## [0.3.0] - Context Anything
 

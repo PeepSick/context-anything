@@ -14,7 +14,8 @@ function runGit(repoPath, args, timeoutMs = DEFAULT_GIT_TIMEOUT_MS) {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
     timeout: timeoutMs,
-    maxBuffer: 4 * 1024 * 1024
+    maxBuffer: 4 * 1024 * 1024,
+    env: { ...process.env, LC_ALL: 'C' }
   });
 }
 
@@ -57,6 +58,16 @@ function hashFileBounded(fullPath) {
     return crypto.createHash('sha256').update(buf).digest('hex').slice(0, 16);
   } catch {
     return 'UNREADABLE';
+  }
+}
+
+function hasGitEntry(dir) {
+  let current = path.resolve(dir);
+  for (;;) {
+    if (fs.existsSync(path.join(current, '.git'))) return true;
+    const parent = path.dirname(current);
+    if (parent === current) return false;
+    current = parent;
   }
 }
 
@@ -213,6 +224,10 @@ export function inspectGitRepo(repoPath, {
   } catch (err) {
     const isTimeout = err.code === 'ETIMEDOUT' || /ETIMEDOUT|timed out/i.test(err.message || '');
     const isMissingGit = err.code === 'ENOENT';
+    // A folder with no .git anywhere above it is a plain project, not a broken or wrong workspace.
+    if (/not a git repository/i.test(String(err.stderr || err.message || '')) && !hasGitEntry(repoPath)) {
+      return { available: false, code: 'NOT_GIT_REPO', reason: 'This folder is not a Git repository.' };
+    }
     return {
       available: false,
       code: isTimeout ? 'GIT_TIMEOUT' : isMissingGit ? 'GIT_UNAVAILABLE' : 'GIT_ERROR',
@@ -272,6 +287,11 @@ export function reconcileProjectState(project, { timeoutMs = DEFAULT_GIT_TIMEOUT
         : 'No checkpoint recorded and no repository path configured.'
     );
     return { projectId: project.projectId, status, notes, latestCheckpoint: latestCp ? summarizeCp(latestCp) : null, liveGit };
+  }
+
+  if (liveGit.code === 'NOT_GIT_REPO' && !latestCp?.workingState?.commitSha) {
+    notes.push('NO_GIT: file changes cannot be verified automatically; check files and tests yourself.');
+    return { projectId: project.projectId, status: 'NO_GIT', notes, latestCheckpoint: latestCp ? summarizeCp(latestCp) : null, liveGit };
   }
 
   if (!liveGit.available) {

@@ -101,7 +101,9 @@ test('dashboard: transfer metrics card shows all nine fields, logo and honest ne
   const labels = [
     'Original Context Tokens',
     'Optimized Context Tokens',
-    'Estimated Tokens Saved',
+    'Estimated Size Reduction',
+    'Measured Token Savings',
+    'Not measured',
     'Reduction Percentage',
     'Original Context Size (KB)',
     'Optimized Context Size (KB)',
@@ -129,6 +131,6 @@ test('dashboard: transfer metrics card shows all nine fields, logo and honest ne
   assert.equal(html.includes("pctText = `-"), false, 'Reduction display must not use a negative sign');
   assert.equal(html.includes("pctText = `+"), false, 'Increase display must not use a plus sign');
   assert.ok(html.includes("tokens (context grew)"), 'Negative savings must not be hidden');
-  assert.ok(html.includes("$('mSavedLabel').textContent = isExact ? 'Tokens Saved' : 'Estimated Tokens Saved'"), 'Saved label must follow Measurement Type');
+  assert.ok(html.includes("$('mSavedLabel').textContent = isExact ? 'Size Reduction' : 'Estimated Size Reduction'"), 'Saved label must follow Measurement Type');
   assert.ok(html.includes('applyMetrics(res.contextMetrics, metricsRequest)'), 'Metrics must update from detail/export/checkpoint responses');
 });

@@ -367,9 +367,14 @@
             <div class="metric-note">estimated tokens</div>
           </div>
           <div class="metric-tile saved" id="mSavedTile">
-            <div class="metric-label" id="mSavedLabel">Estimated Tokens Saved</div>
+            <div class="metric-label" id="mSavedLabel">Estimated Size Reduction</div>
             <div class="metric-value" id="mTokensSaved">—</div>
-            <div class="metric-note" id="mTokensSavedNote">tokens</div>
+            <div class="metric-note" id="mTokensSavedNote">estimated tokens, vs stored record</div>
+          </div>
+          <div class="metric-tile">
+            <div class="metric-label">Measured Token Savings</div>
+            <div class="metric-value metric-text" id="mMeasuredSavings">Not measured</div>
+            <div class="metric-note">needs real model usage data</div>
           </div>
           <div class="metric-tile" id="mReductionTile">
             <div class="metric-label">Reduction Percentage</div>
@@ -679,8 +684,8 @@
     $('mSavedTile').classList.remove('negative');
     $('mReductionTile').classList.remove('negative');
     $('mTypeTile').classList.remove('exact');
-    $('mSavedLabel').textContent = 'Estimated Tokens Saved';
-    $('mTokensSavedNote').textContent = 'tokens';
+    $('mSavedLabel').textContent = 'Estimated Size Reduction';
+    $('mTokensSavedNote').textContent = 'estimated tokens, vs stored record';
     $('mReductionNote').textContent = 'reduction';
     $('mTargetModel').textContent = 'Target model: —';
     $('mMeasurementNote').textContent = 'same estimator both sides';
@@ -733,13 +738,13 @@
     const isExact = /^exact$/i.test(type);
     $('mOrigTokens').textContent = formatMetricInt(m.originalContextTokens);
     $('mOptTokens').textContent = formatMetricInt(m.optimizedContextTokens);
-    $('mSavedLabel').textContent = isExact ? 'Tokens Saved' : 'Estimated Tokens Saved';
+    $('mSavedLabel').textContent = isExact ? 'Size Reduction' : 'Estimated Size Reduction';
 
     const saved = Number(m.tokensSaved);
     const savedNegative = Number.isFinite(saved) && saved < 0;
     $('mTokensSaved').textContent = formatMetricSignedInt(saved);
     $('mSavedTile').classList.toggle('negative', savedNegative);
-    $('mTokensSavedNote').textContent = savedNegative ? 'tokens (context grew)' : 'tokens saved';
+    $('mTokensSavedNote').textContent = savedNegative ? 'estimated tokens (context grew)' : 'estimated tokens, vs stored record';
 
     const pct = Number(m.reductionPercentage);
     let pctText = '—';
@@ -1046,7 +1051,7 @@
     const status = activeRecon?.status || 'UNVERIFIED';
     const badge = $('reconBadge');
     badge.textContent = status;
-    badge.className = 'badge ' + (status === 'READY' ? 'ok' : (status === 'READY_WITH_LIMITATIONS' || status === 'STALE_CONTEXT' || status === 'WORKTREE_CHANGED' || status === 'NO_CHECKPOINT') ? 'warn' : 'err');
+    badge.className = 'badge ' + (status === 'READY' ? 'ok' : (status === 'READY_WITH_LIMITATIONS' || status === 'STALE_CONTEXT' || status === 'WORKTREE_CHANGED' || status === 'NO_CHECKPOINT' || status === 'NO_GIT') ? 'warn' : 'err');
 
     const pf = $('preflightInfo');
     pf.replaceChildren();

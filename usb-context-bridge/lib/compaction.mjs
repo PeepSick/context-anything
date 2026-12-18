@@ -1,3 +1,4 @@
+import { pendingItems, openQuestions, answeredQuestions } from './items.mjs';
 import { assertNoSecrets } from './security.mjs';
 
 const CONTRACT_SIGNAL_RE = /(output format|format detail|pipeline contract|suffix|prefix|query key|required format|contract)/i;
@@ -91,6 +92,15 @@ function formatCompactDecisionLine(d) {
   return `* ${tag}[${inlineUntrusted(d.id)}] ${inlineUntrusted(d.summary)}: ${inlineUntrusted(d.selectedApproach)} (Rejected: ${inlineUntrusted(d.rejectedAlternatives)} | Why: ${inlineUntrusted(d.rationale)})`;
 }
 
+function questionLines(taskState) {
+  const open = openQuestions(taskState);
+  const answered = answeredQuestions(taskState);
+  return [
+    open.length ? `OPEN QUESTIONS: ${inlineUntrustedList(open.map((q) => `[${q.id}] ${q.text}`), ' | ')}` : '',
+    answered.length ? `ANSWERED QUESTIONS: ${inlineUntrustedList(answered.map((q) => `${q.text} => ${q.answer || 'closed without an answer'}`), ' | ')}` : ''
+  ].filter(Boolean);
+}
+
 export function budgetInsufficientError(requiredChars, budget, items = []) {
   const itemList = items.length ? items.join(', ') : 'protected context';
   const err = new Error(
@@ -148,8 +158,9 @@ export function formatMarkdownResume(project, reconciliation, { maxChars = null 
     ? project.taskState.completedSteps.map((s) => `- [x] ${inlineUntrusted(s)}`).join('\n')
     : '- None yet.';
   const pendingMd = project.taskState?.pendingSteps?.length
-    ? project.taskState.pendingSteps.map((s) => `- [ ] ${inlineUntrusted(s)}`).join('\n')
+    ? pendingItems(project.taskState).map((p) => `- [ ] \`${p.id}\` ${inlineUntrusted(p.text)}`).join('\n')
     : '- None specified.';
+  const questionsMd = questionLines(project.taskState).join('\n');
 
   const testStatus = computeEffectiveTestStatus(project, reconciliation);
   const preflightNotes = inlineUntrustedList(reconciliation.notes, '; ', '');
@@ -193,6 +204,7 @@ export function formatMarkdownResume(project, reconciliation, { maxChars = null 
     ``,
     `### Pending Steps`,
     pendingMd,
+    questionsMd,
     ``,
     `## 4. Technical Decisions (${orderedDecisions.length} active${supersededCount ? `, ${supersededCount} superseded/deprecated` : ''})`,
     decisionsMd,
@@ -249,6 +261,7 @@ function renderProtectedMarkdownResume(project, reconciliation) {
     `- **Acceptance Criteria:** ${inlineUntrustedList(project.taskState?.acceptanceCriteria)}`,
     `- **Blockers:** ${inlineUntrustedList(project.taskState?.blockers, '; ', 'None')}`,
     `- **Required Approvals:** ${inlineUntrustedList(project.taskState?.requiredApprovals, '; ', 'None')}`,
+    ...questionLines(project.taskState),
     ``,
     `## 4. Protected Technical Decisions (${protectedCtx.pinnedOrCritical.length})`,
     decisionsMd,
@@ -386,7 +399,8 @@ function planCompactPrompt(project, reconciliation, { maxChars = 12000, strategy
     protectedCtx.unresolvedErrors.length ? `UNRESOLVED ERRORS: ${inlineUntrustedList(protectedCtx.unresolvedErrors, '; ', 'None')}` : '',
     protectedCtx.failedEvidence.length ? `FAILED VERIFICATIONS: ${inlineUntrustedList(protectedCtx.failedEvidence, '; ', 'None')}` : '',
     protectedCtx.verificationStatus && protectedCtx.verificationStatus !== 'UNVERIFIED' ? `VERIFICATION: ${inlineUntrusted(protectedCtx.verificationStatus)}` : '',
-    `PENDING: ${inlineUntrustedList(project.taskState?.pendingSteps, ' | ')}`,
+    `PENDING: ${inlineUntrustedList(pendingItems(project.taskState).map((p) => `[${p.id}] ${p.text}`), ' | ')}`,
+    ...questionLines(project.taskState),
     `GIT: ${reconciliation.liveGit?.available ? `${codeSafe(reconciliation.liveGit.branch)} @ ${codeSafe(reconciliation.liveGit.commitSha.slice(0, 8))} (${reconciliation.liveGit.dirtyCount} dirty, fp=${codeSafe(reconciliation.liveGit.worktreeFingerprint.slice(0, 10))})` : `${codeSafe(project.workingState?.branch)} @ ${codeSafe(project.workingState?.commitSha)} (UNVERIFIED)`}`,
     `TEST (${testStatus}): ${inlineUntrusted(project.workingState?.lastTestResult || 'Not verified')}`,
     protectedCtx.protectedCheckpoints.length
@@ -582,6 +596,7 @@ export function searchProjectContext(project, query) {
   (project.taskState?.completedSteps || []).forEach((s, i) => check('completedStep', `completed[${i}]`, s));
   (project.taskState?.pendingSteps || []).forEach((s, i) => check('pendingStep', `pending[${i}]`, s));
   (project.taskState?.blockers || []).forEach((s, i) => check('blocker', `blocker[${i}]`, s));
+  (project.taskState?.openQuestions || []).forEach((item) => check('question', item.id, `${item.text} ${item.answer || ''}`));
   check('architecture', 'projectContext.architectureSummary', project.projectContext?.architectureSummary);
 
   for (const d of project.decisions || []) {
@@ -1002,7 +1017,7 @@ export function extractProjectRecord(project, recordId) {
   const checkpoint = (project.checkpoints || []).find((cp) => String(cp.checkpointId) === id);
   if (checkpoint) return { kind: 'checkpoint', id: checkpoint.checkpointId, record: checkpoint };
   const queries = [
-    ['taskState', ['objective', 'nextAction', 'status', 'completedSteps', 'pendingSteps', 'blockers', 'acceptanceCriteria', 'dependencies', 'relevantFiles', 'requiredApprovals', 'verificationEvidence', 'assignedAgent', 'lastUpdateSource', 'lastUpdateTimestamp']],
+    ['taskState', ['objective', 'nextAction', 'status', 'completedSteps', 'pendingSteps', 'openQuestions', 'blockers', 'acceptanceCriteria', 'dependencies', 'relevantFiles', 'requiredApprovals', 'verificationEvidence', 'assignedAgent', 'lastUpdateSource', 'lastUpdateTimestamp']],
     ['projectContext', ['projectInstructions', 'knownLimitations', 'architectureSummary', 'stack', 'buildCommand', 'testCommand']],
     ['userContext', ['preferredLanguage', 'codingStyle', 'testingExpectations', 'approvalRules']],
     ['workingState', ['branch', 'commitSha', 'dirtyFiles', 'worktreeFingerprint', 'verificationStatus', 'lastTestResult', 'unresolvedErrors']]

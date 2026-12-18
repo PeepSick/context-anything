@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import * as core from './core.mjs';
 import * as platforms from './lib/platforms.mjs';
+import { pendingItems, openQuestions } from './lib/items.mjs';
 import { readFileBounded, MAX_JSON_BYTES, writeGuardedOutput } from './lib/security.mjs';
 import { cleanupAbandonedTempFiles, acquireNamedLock, releaseNamedLock, readLockOwner } from './lib/lock.mjs';
 
@@ -13,34 +14,105 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_SCRIPT = path.join(__dirname, 'server.mjs');
 const PKG = JSON.parse(fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'));
 
+const BOOLEAN_FLAGS = new Set(['json', 'version', 'help', 'overwrite', 'new-task', 'protect', 'no-retrieval', 'force', 'full', 'critical', 'pin', 'allow-legacy', 'confirm', 'dry-run', 'allow-unsigned', 'detect', 'global', 'allow-global', 'read-only', 'apply', 'verify', 'rollback', 'remove', 'once', 'no-open', 'purge-data']);
+const REPEATABLE_FLAGS = new Set(['done', 'done-id', 'pending', 'blocker', 'resolve-blocker', 'file', 'criteria', 'dep', 'approval', 'question', 'close-question']);
+const NUMBER_FLAGS = new Set(['revision', 'max-chars', 'target-context-chars', 'interval', 'port', 'max-keep']);
+const GLOBAL_FLAGS = ['json', 'version', 'help'];
+const STRATEGY_FLAGS = 'strategy max-chars target-context-chars task-type no-retrieval out force';
+const COMMAND_FLAGS = {
+  doctor: '',
+  init: 'id name repo stack lang overwrite',
+  status: 'record',
+  task: 'objective status next agent done done-id pending blocker resolve-blocker file criteria dep approval test revision new-task question close-question answer',
+  checkpoint: 'agent kind label protect summary done next test revision',
+  resume: `format full ${STRATEGY_FLAGS}`,
+  export: `format full ${STRATEGY_FLAGS}`,
+  compact: STRATEGY_FLAGS,
+  decision: 'summary problem selected rejected rationale author critical pin tags supersedes revision',
+  reconcile: '',
+  history: '',
+  search: '',
+  validate: 'allow-legacy',
+  verify: '',
+  import: 'strategy confirm dry-run id allow-legacy password',
+  handoff: `to ${STRATEGY_FLAGS}`,
+  recover: 'checkpoint',
+  relocate: 'repo',
+  'approve-repo': '',
+  watch: 'interval once',
+  backup: 'out password force',
+  restore: 'strategy confirm id password allow-unsigned',
+  archives: '',
+  'restore-archive': 'project id',
+  platforms: 'detect',
+  setup: 'detect id global allow-global read-only dry-run apply verify rollback remove',
+  gc: 'dry-run apply max-keep',
+  dashboard: 'port project read-only no-open',
+  token: 'port',
+  revoke: 'confirm',
+  uninstall: 'confirm purge-data'
+};
+
 function parseArgs(argv) {
   const positionals = [];
   const flags = {};
+  const errors = [];
+  const set = (key, value) => {
+    if (REPEATABLE_FLAGS.has(key)) {
+      (flags[key] ||= []).push(value);
+    } else if (Object.hasOwn(flags, key)) {
+      errors.push(`--${key} was given more than once.`);
+    } else {
+      flags[key] = value;
+    }
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
       const eqIdx = a.indexOf('=');
-      if (eqIdx !== -1) {
-        flags[a.slice(2, eqIdx)] = a.slice(eqIdx + 1);
+      const key = eqIdx === -1 ? a.slice(2) : a.slice(2, eqIdx);
+      let value = eqIdx === -1 ? undefined : a.slice(eqIdx + 1);
+      const next = argv[i + 1];
+      if (BOOLEAN_FLAGS.has(key)) {
+        if (value === undefined && (next === 'true' || next === 'false')) {
+          value = next;
+          i++;
+        }
+        if (value !== undefined && value !== 'true' && value !== 'false') errors.push(`--${key} takes no value (or true/false).`);
+        set(key, value !== 'false');
         continue;
       }
-      const key = a.slice(2);
-      const next = argv[i + 1];
-      if (next !== undefined && !next.startsWith('--')) {
-        flags[key] = next;
+      if (value === undefined && next !== undefined && !next.startsWith('--')) {
+        value = next;
         i++;
-      } else {
-        flags[key] = true;
       }
+      if (value === undefined) errors.push(`--${key} requires a value.`);
+      else set(key, value);
     } else if (a === '-v') {
       flags.version = true;
     } else if (a === '-h') {
       flags.help = true;
+    } else if (a.startsWith('-') && a.length > 1) {
+      errors.push(`Unknown option "${a}".`);
     } else {
       positionals.push(a);
     }
   }
-  return { positionals, flags };
+  return { positionals, flags, errors };
+}
+
+function validateArgs(cmd, flags, errors) {
+  const known = Object.hasOwn(COMMAND_FLAGS, cmd);
+  const allowed = new Set([...GLOBAL_FLAGS, ...(known ? COMMAND_FLAGS[cmd].split(' ') : [])]);
+  const unknown = known ? Object.keys(flags).filter((k) => !allowed.has(k)) : [];
+  const problems = [
+    ...unknown.map((k) => `Unknown option "--${k}" for "${cmd}".`),
+    ...errors.filter((e) => !unknown.some((k) => e.startsWith(`--${k} `))),
+    ...Object.keys(flags).filter((k) => NUMBER_FLAGS.has(k) && !Number.isFinite(Number(flags[k]))).map((k) => `--${k} must be a number.`)
+  ];
+  if (problems.length) {
+    throw new Error(`${problems.join(' ')} Run "context-anything --help" for usage.`);
+  }
 }
 
 function out(data, asJson) {
@@ -64,6 +136,14 @@ function elapsedMs(startedAt) {
 
 function writeUserOutput(outArg, content, force = false) {
   return writeGuardedOutput(outArg, content, { force, mode: 0o600 });
+}
+
+function printOpenItems(taskState) {
+  const lines = [
+    ...pendingItems(taskState).map((p) => `  pending  ${p.id}  ${p.text}`),
+    ...openQuestions(taskState).map((q) => `  question ${q.id}  ${q.text}`)
+  ];
+  if (lines.length) out(lines.join('\n'), false);
 }
 
 function printMetrics(metrics, label) {
@@ -109,9 +189,14 @@ Commands:
   init       [--id id] [--name name] [--repo .] [--stack "..."] [--lang en|tr] [--overwrite]
   status     [projectId] [--record recordId] [--json]
                                          List projects, inspect status, or fetch one targeted record
-  task       <projectId> [flags]         Update structured task fields (--objective, --next, --done, --blocker, etc.)
+  task       <projectId> [flags]         Update structured task fields:
+                                         --objective --status --next --agent --test --new-task
+                                         Repeatable: --done --done-id --pending --blocker --resolve-blocker
+                                         --file --criteria --dep --approval --question --close-question
+                                         Close a question with its answer: --close-question <id> --answer "..."
   checkpoint <projectId> --agent <name>  Create a SHA-256 verified checkpoint (--label, --protect)
-  decision   <projectId> --summary ...   Record a technical decision (--selected, --rationale, --critical, --pin)
+  decision   <projectId> --summary ... --selected ... --rationale ...
+                                         Record a technical decision (--rejected, --critical, --pin)
   resume     <projectId> [--format markdown|prompt|json] [--strategy auto|full|compact|retrieval|hybrid]
              [--target-context-chars N] [--task-type type] [--max-chars N] [--out file] [--force]
   compact    <projectId> [--strategy auto|full|compact|retrieval|hybrid] [--max-chars N] [--out file] [--json] [--force]
@@ -380,8 +465,9 @@ function runWatch(projectId, intervalSec = 60, once = false, asJson = false) {
 }
 
 async function main() {
-  const { positionals, flags } = parseArgs(process.argv.slice(2));
+  const { positionals, flags, errors } = parseArgs(process.argv.slice(2));
   const cmd = positionals[0];
+  validateArgs(cmd, flags, errors);
   const asJson = Boolean(flags.json);
 
   if (flags.version || cmd === 'version' || cmd === '--version') {
@@ -437,6 +523,7 @@ async function main() {
         console.log(`Preflight: ${rec.status}${rec.notes.length ? ' — ' + rec.notes.join('; ') : ''}`);
         console.log(`Objective: ${project.taskState.objective || '-'}`);
         console.log(`Next Action: ${project.taskState.nextAction || '-'}`);
+        printOpenItems(project.taskState);
         console.log(
           `Git: ${rec.liveGit.available ? `${rec.liveGit.branch} @ ${rec.liveGit.commitSha.slice(0, 8)} (${rec.liveGit.dirtyCount} dirty, fp=${rec.liveGit.worktreeFingerprint.slice(0, 10)})` : rec.liveGit.reason}`
         );
@@ -464,34 +551,41 @@ async function main() {
       if (flags.status !== undefined) patch.status = String(flags.status);
       if (flags.next !== undefined) patch.nextAction = String(flags.next);
       if (flags.agent !== undefined) patch.assignedAgent = String(flags.agent);
-      if (flags.done !== undefined) patch.addCompletedStep = String(flags.done);
-      if (flags.pending !== undefined) patch.addPendingStep = String(flags.pending);
-      if (flags.blocker !== undefined) patch.addBlocker = String(flags.blocker);
-      if (flags['resolve-blocker'] !== undefined) patch.resolveBlocker = String(flags['resolve-blocker']);
-      if (flags.file !== undefined) {
-        const cur = core.loadProject(id);
-        patch.relevantFiles = [...new Set([...(cur.taskState.relevantFiles || []), String(flags.file)])];
-      }
-      if (flags.criteria !== undefined) {
-        const cur = core.loadProject(id);
-        patch.acceptanceCriteria = [...new Set([...(cur.taskState.acceptanceCriteria || []), String(flags.criteria)])];
-      }
-      if (flags.dep !== undefined) {
-        const cur = core.loadProject(id);
-        patch.dependencies = [...new Set([...(cur.taskState.dependencies || []), String(flags.dep)])];
-      }
-      if (flags.approval !== undefined) {
-        const cur = core.loadProject(id);
-        patch.requiredApprovals = [...new Set([...(cur.taskState.requiredApprovals || []), String(flags.approval)])];
+      if (flags.done !== undefined) patch.addCompletedStep = flags.done;
+      if (flags['done-id'] !== undefined) patch.completeStepId = flags['done-id'];
+      if (flags.pending !== undefined) patch.addPendingStep = flags.pending;
+      if (flags.blocker !== undefined) patch.addBlocker = flags.blocker;
+      if (flags['resolve-blocker'] !== undefined) patch.resolveBlocker = flags['resolve-blocker'];
+      if (flags.question !== undefined) patch.addQuestion = flags.question;
+      if (flags['close-question'] !== undefined) patch.closeQuestion = flags['close-question'];
+      if (flags.answer !== undefined) patch.answer = String(flags.answer);
+      const appended = { file: 'relevantFiles', criteria: 'acceptanceCriteria', dep: 'dependencies', approval: 'requiredApprovals' };
+      for (const [flag, field] of Object.entries(appended)) {
+        if (flags[flag] !== undefined) {
+          const cur = core.loadProject(id);
+          patch[field] = [...new Set([...(cur.taskState[field] || []), ...flags[flag]])];
+        }
       }
       if (flags.test !== undefined) patch.testResult = String(flags.test);
+      if (!Object.keys(patch).length && !flags['new-task']) {
+        throw new Error('Nothing to update. Pass at least one task option, e.g. --done, --pending or --next.');
+      }
 
+      const unmatched = flags.done
+        ? flags.done.filter((step) => !(core.loadProject(id).taskState.pendingSteps || []).includes(step))
+        : [];
+      const hadPending = flags.done ? core.loadProject(id).taskState.pendingSteps?.length > 0 : false;
       const res = core.updateTaskState(id, patch, {
         expectedRevision: flags.revision !== undefined ? Number(flags.revision) : null,
         sourceAgent: flags.agent || 'cli',
         newTask: Boolean(flags['new-task'])
       });
-      out(asJson ? res : `Task updated (rev ${res.revision}): ${res.taskState.status} | next: ${res.taskState.nextAction || '-'}`, asJson);
+      if (hadPending && unmatched.length) {
+        console.error(`Note: ${unmatched.length} --done value(s) matched no pending item and were added as completed. To close a pending item use --done-id <id>.`);
+      }
+      if (asJson) return out(res, true);
+      out(`Task updated (rev ${res.revision}): ${res.taskState.status} | next: ${res.taskState.nextAction || '-'}`, false);
+      printOpenItems(res.taskState);
       break;
     }
 
@@ -506,7 +600,7 @@ async function main() {
         label: flags.label || '',
         isProtected: Boolean(flags.protect),
         summary: flags.summary || '',
-        completedStep: flags.done || '',
+        completedStep: flags.done || [],
         nextAction: flags.next || '',
         testResult: flags.test || '',
         expectedRevision: flags.revision !== undefined ? Number(flags.revision) : null
