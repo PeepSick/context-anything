@@ -311,16 +311,16 @@ if (isDirect) {
 ===FILE: __MANIFEST__.json===
 {
   "package.json": "c918f3915cc7dd3264c0cc85392a18ce42f4a001929426c1fd48a6f298bcaf0f",
-  "core.mjs": "2ac420ee2141262c50f27455bc820b8727238042af0e736d9e28dda12cb69ad7",
+  "core.mjs": "b8d7e2f4e3d4274f1c6dd40897de8bbf37d6e9b89ef97875f68bd3ea3b240a22",
   "cli.mjs": "324c2aa89b80b408cd368a16784215e8cca2e607c24cce859cfac297be3635a9",
   "server.mjs": "50e04d6cd1d759458124e5cd5bfbc7673a2f85ebf52e09e19f1da85eece77adb",
   "index.html": "633ed18277c5c570c4aed10894b1ecba4b0722dd9f5cc3dea90c60675dc923c8",
   "lib/security.mjs": "14369deb4c2bfec3b15ff6c0d07506d9a3907745ac3cc21f4088bc3625b8529b",
   "lib/lock.mjs": "a84e678ef6d58e7b2967f2e71ad50d3a657c7cc24c86a94c4f9e037d74f559bf",
-  "lib/schema.mjs": "1e020e68deef33df3c42cd1f8602d7299de6e1230bfcb843c2b0273353dc9ab0",
+  "lib/schema.mjs": "61f1cc67a36dd3d79899c2ff2bc400a5cf2d9e31413e1bda1aa2775978f8e27c",
   "lib/git.mjs": "c8e947df4cb9747b01e808339caa60846566a3b65e753bb7c6c1f1e178575c38",
   "lib/compaction.mjs": "05e4db22d79a5acc0abf264d60769d604657260b75f604285124035dac7f2cbf",
-  "lib/items.mjs": "a2bdc6351907561ccbe3fa6ef703286d9ab9964aa7d34cd5c46896a8cf40bbca",
+  "lib/items.mjs": "7a479d4017cc6979b98cffd30996dc4537cc66edd8ef94bc6fb488205f1142ec",
   "lib/context-metrics.mjs": "3217fed0a1c7fbb6954762af97a05c2e2d150d6c4ab56c9625183883b4bf1634",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
@@ -404,7 +404,7 @@ if (isDirect) {
 
 ===FILE: core.mjs===
 import fs from 'node:fs';
-import { itemId, pendingItems } from './lib/items.mjs';
+import { itemId, pendingItems, setPendingItems, addPendingItem, replacePendingItems } from './lib/items.mjs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {
@@ -887,7 +887,7 @@ function checkRevision(project, expectedRevision) {
 function completeStep(taskState, step) {
   taskState.completedSteps = [...(taskState.completedSteps || []), step];
   if (Array.isArray(taskState.pendingSteps)) {
-    taskState.pendingSteps = taskState.pendingSteps.filter((s) => s !== step);
+    setPendingItems(taskState, pendingItems(taskState).filter((item) => item.text !== step));
   }
 }
 
@@ -917,16 +917,23 @@ function applyTaskPatch(curTask, patch, sourceAgent) {
     if (Array.isArray(patch[f])) next[f] = patch[f].map((x) => String(x));
   }
   const list = (v) => (v === undefined || v === null ? [] : [v].flat()).filter(Boolean).map(String);
-  const completeById = list(patch.completeStepId).map((id) => {
-    const item = pendingItems(next).find((p) => p.id === id);
+  let items = pendingItems(curTask);
+  if (Array.isArray(patch.pendingSteps)) {
+    items = replacePendingItems(items, next.pendingSteps, next.completedSteps || []);
+  }
+  setPendingItems(next, items);
+  for (const id of list(patch.completeStepId)) {
+    const item = items.find((p) => p.id === id);
     if (!item) throw new Error(`No pending item with id "${id}".`);
-    return item.text;
-  });
-  for (const step of [...completeById, ...list(patch.addCompletedStep)]) {
+    items = items.filter((p) => p !== item);
+    setPendingItems(next, items);
+    next.completedSteps = [...(next.completedSteps || []), item.text];
+  }
+  for (const step of list(patch.addCompletedStep)) {
     completeStep(next, step);
   }
   for (const step of list(patch.addPendingStep)) {
-    next.pendingSteps = [...(next.pendingSteps || []), step];
+    setPendingItems(next, addPendingItem(pendingItems(next), step));
   }
   for (const blocker of list(patch.addBlocker)) {
     next.blockers = [...(next.blockers || []), blocker];
@@ -2433,6 +2440,13 @@ function mergeProjects(existing, incoming) {
     if (questions.get(q.id)?.status !== 'CLOSED') questions.set(q.id, q);
   }
 
+  const knownIds = new Map();
+  for (const item of [...pendingItems(incoming.taskState), ...pendingItems(existing.taskState)]) knownIds.set(item.text, item.id);
+  const mergedItems = pending.map((text) => ({ id: knownIds.get(text), text }));
+  if (new Set(mergedItems.map((item) => item.id)).size !== mergedItems.length) {
+    mergedItems.splice(0, mergedItems.length, ...replacePendingItems([], pending));
+  }
+
   // Preserve existing local workspace approval; never adopt untrusted incoming approvedWorkspaces or repoPath automatically.
   const existingRepo = existing.projectContext?.repoPath || '';
   const incomingRepo = incoming.projectContext?.repoPath || '';
@@ -2457,7 +2471,9 @@ function mergeProjects(existing, incoming) {
       objective: existing.taskState?.objective || incoming.taskState?.objective || '',
       nextAction: existing.taskState?.nextAction || incoming.taskState?.nextAction || '',
       completedSteps: completed,
-      pendingSteps: pending
+      pendingSteps: pending,
+      itemIds: mergedItems,
+      ...(questions.size ? { openQuestions: [...questions.values()] } : {})
     }
   };
 }
@@ -8230,6 +8246,16 @@ export function validateProjectRecord(project) {
     assertStringArray(project.taskState.dependencies, 'taskState.dependencies');
     assertStringArray(project.taskState.relevantFiles, 'taskState.relevantFiles');
     assertStringArray(project.taskState.requiredApprovals, 'taskState.requiredApprovals');
+    const itemIds = project.taskState.itemIds;
+    if (itemIds !== undefined) {
+      if (!Array.isArray(itemIds) || itemIds.length > 500) {
+        throw new Error('taskState.itemIds must be an array of at most 500 items.');
+      }
+      itemIds.forEach((item, i) => {
+        assertString(item?.id, `taskState.itemIds[${i}].id`, { required: true, maxLen: 64 });
+        assertString(item.text, `taskState.itemIds[${i}].text`, { maxLen: 4000 });
+      });
+    }
     const questions = project.taskState.openQuestions;
     if (questions !== undefined) {
       if (!Array.isArray(questions) || questions.length > 500) {
@@ -9807,9 +9833,10 @@ export function extractProjectRecord(project, recordId) {
 ===FILE: lib/items.mjs===
 // Stable identifiers for task items and open questions.
 //
-// The ID is derived from the item text, so records written by 0.3.0 get IDs
-// without any migration and the stored shape of pendingSteps stays a string
-// array. An item keeps its ID for as long as its text is unchanged.
+// pendingSteps stays a string array, as in 0.3.0. The IDs are stored beside it
+// in taskState.itemIds ([{ id, text }]). A record written by 0.3.0 has no
+// itemIds: its IDs are derived from the item text, and are stored unchanged on
+// the next write, so no migration is needed.
 import crypto from 'node:crypto';
 
 export const ANSWERED_QUESTION_LIMIT = 5;
@@ -9818,8 +9845,70 @@ export function itemId(prefix, text) {
   return `${prefix}-${crypto.createHash('sha256').update(String(text), 'utf8').digest('hex').slice(0, 8)}`;
 }
 
+function newItem(text, taken) {
+  const base = itemId('P', text);
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  taken.add(id);
+  return { id, text };
+}
+
 export function pendingItems(taskState) {
-  return (taskState?.pendingSteps || []).map((text) => ({ id: itemId('P', text), text }));
+  const stored = new Map();
+  for (const item of taskState?.itemIds || []) {
+    if (!stored.has(item.text)) stored.set(item.text, []);
+    stored.get(item.text).push(item.id);
+  }
+  const taken = new Set((taskState?.itemIds || []).map((item) => item.id));
+  return (taskState?.pendingSteps || []).map((text) => {
+    const id = stored.get(text)?.shift();
+    return id ? { id, text } : newItem(text, taken);
+  });
+}
+
+export function setPendingItems(taskState, items) {
+  taskState.pendingSteps = items.map((item) => item.text);
+  taskState.itemIds = items.map(({ id, text }) => ({ id, text }));
+}
+
+export function addPendingItem(items, text) {
+  return [...items, newItem(text, new Set(items.map((item) => item.id)))];
+}
+
+// The whole list was replaced (dashboard or HTTP update). Unchanged texts keep
+// their ID wherever they moved. An edited line keeps its ID when, between the
+// same unchanged neighbours, as many lines disappeared as appeared. Lines that
+// moved to the completed list are never treated as edits.
+export function replacePendingItems(oldItems, texts, completed = []) {
+  const unused = [...oldItems];
+  const result = texts.map((text) => {
+    const at = unused.findIndex((item) => item.text === text);
+    return at < 0 ? { id: null, text } : unused.splice(at, 1)[0];
+  });
+  const gone = new Set(unused.filter((item) => !completed.includes(item.text)).map((item) => item.id));
+  const keptIds = new Set(result.map((item) => item.id).filter(Boolean));
+
+  const gaps = (items, isChanged) => {
+    const map = new Map();
+    let anchor = '';
+    items.forEach((item, index) => {
+      if (keptIds.has(item.id)) anchor = item.id;
+      else if (isChanged(item)) map.set(anchor, [...(map.get(anchor) || []), index]);
+    });
+    return map;
+  };
+  const before = gaps(oldItems, (item) => gone.has(item.id));
+  const after = gaps(result, (item) => !item.id);
+  for (const [anchor, indexes] of after) {
+    const old = before.get(anchor);
+    if (old?.length !== indexes.length) continue;
+    indexes.forEach((index, n) => {
+      result[index] = { id: oldItems[old[n]].id, text: result[index].text };
+    });
+  }
+
+  const taken = new Set([...oldItems, ...result].map((item) => item.id).filter(Boolean));
+  return result.map((item) => (item.id ? item : newItem(item.text, taken)));
 }
 
 export function openQuestions(taskState) {

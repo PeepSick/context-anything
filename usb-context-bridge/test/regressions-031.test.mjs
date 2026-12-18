@@ -90,15 +90,15 @@ test('0.3.1: pending items complete by ID, including records that predate IDs', 
 test('0.3.1: answered questions can be closed', () => {
   const w = workspace('questions');
   try {
-    w.run('task', 'p', '--question', 'Ask for the PIN on every start?');
+    w.run('task', 'p', '--question', 'Should the parser accept empty input?');
     const id = w.run('status', 'p').match(/question (Q-[0-9a-f]{8})/)[1];
     assert.ok(w.run('resume', 'p', '--format', 'prompt').includes('OPEN QUESTIONS:'));
 
-    w.run('task', 'p', '--close-question', id, '--answer', 'Yes, every start.');
+    w.run('task', 'p', '--close-question', id, '--answer', 'Yes, it returns an empty list.');
     for (const format of ['prompt', 'markdown']) {
       const text = w.run('resume', 'p', '--format', format);
       assert.ok(!text.includes('OPEN QUESTIONS:'), format);
-      assert.match(text, /ANSWERED QUESTIONS: .*Ask for the PIN on every start\? => Yes, every start\./, format);
+      assert.match(text, /ANSWERED QUESTIONS: .*Should the parser accept empty input\? => Yes, it returns an empty list\./, format);
     }
     assert.notEqual(w.fail('task', 'p', '--close-question', id).status, 0);
   } finally {
@@ -139,6 +139,75 @@ test('0.3.1: size estimate is never presented as measured token savings', () => 
     const res = JSON.parse(w.run('resume', 'p', '--format', 'json'));
     assert.equal(res.measuredTokensSaved, null);
     assert.ok(w.run('resume', 'p', '--format', 'prompt').includes('not measured token savings'));
+  } finally {
+    w.done();
+  }
+});
+
+const pending = (w) => Object.fromEntries(
+  [...w.run('status', 'p').matchAll(/pending {2}(P-[0-9a-f]{8}(?:-\d+)?) {2}(.*)/g)].map((m) => [m[2].trim(), m[1]])
+);
+
+test('0.3.1: a task ID survives editing its text', async () => {
+  const w = workspace('edit');
+  process.env.USB_CONTEXT_DIR = w.env.USB_CONTEXT_DIR;
+  try {
+    const core = await import('../core.mjs');
+    w.run('task', 'p', '--pending', 'first', '--pending', 'second', '--pending', 'third');
+    const before = pending(w);
+    const save = (pendingSteps, completedSteps = w.task().taskState.completedSteps) =>
+      core.updateProjectFields('p', { taskState: { ...w.task().taskState, pendingSteps, completedSteps } });
+
+    save(['first', 'second, reworded', 'third']);
+    assert.equal(pending(w)['second, reworded'], before.second);
+
+    // Edit and reorder in one save: unchanged lines keep their IDs wherever they moved.
+    save(['third', 'first', 'second, reworded again']);
+    assert.equal(pending(w).third, before.third);
+    assert.equal(pending(w).first, before.first);
+
+    // A line moved to completed is not an edit of the line that takes its place.
+    save(['third', 'second, reworded again', 'brand new'], ['first']);
+    assert.notEqual(pending(w)['brand new'], before.first);
+
+    // Re-adding a text whose ID was carried away by an edit gets a different ID.
+    w.run('task', 'p', '--pending', 'second');
+    const ids = Object.values(pending(w));
+    assert.equal(new Set(ids).size, ids.length);
+
+    w.run('task', 'p', '--done-id', before.third);
+    assert.ok(w.task().taskState.completedSteps.includes('third'));
+  } finally {
+    w.done();
+  }
+});
+
+test('0.3.1: identical pending texts get separate IDs', () => {
+  const w = workspace('twins');
+  try {
+    w.run('task', 'p', '--pending', 'retry', '--pending', 'retry');
+    const ids = [...w.run('status', 'p').matchAll(/pending {2}(\S+)/g)].map((m) => m[1]);
+    assert.equal(new Set(ids).size, 2);
+    w.run('task', 'p', '--done-id', ids[1]);
+    assert.deepEqual(w.task().taskState.itemIds, [{ id: ids[0], text: 'retry' }]);
+  } finally {
+    w.done();
+  }
+});
+
+test('0.3.1: importing a package keeps open questions and IDs', async () => {
+  const w = workspace('merge');
+  process.env.USB_CONTEXT_DIR = w.env.USB_CONTEXT_DIR;
+  try {
+    w.run('task', 'p', '--pending', 'local item');
+    const exported = path.join(w.repo, 'p.json');
+    w.run('export', 'p', '--format', 'json', '--full', '--out', exported);
+    const id = pending(w)['local item'];
+    w.run('task', 'p', '--question', 'Which port?');
+    w.run('import', exported, '--strategy', 'merge', '--confirm');
+    const ts = w.task().taskState;
+    assert.equal(ts.openQuestions.length, 1);
+    assert.deepEqual(ts.itemIds, [{ id, text: 'local item' }]);
   } finally {
     w.done();
   }

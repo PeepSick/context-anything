@@ -391,6 +391,16 @@ export function validateProjectRecord(project) {
     assertStringArray(project.taskState.dependencies, 'taskState.dependencies');
     assertStringArray(project.taskState.relevantFiles, 'taskState.relevantFiles');
     assertStringArray(project.taskState.requiredApprovals, 'taskState.requiredApprovals');
+    const itemIds = project.taskState.itemIds;
+    if (itemIds !== undefined) {
+      if (!Array.isArray(itemIds) || itemIds.length > 500) {
+        throw new Error('taskState.itemIds must be an array of at most 500 items.');
+      }
+      itemIds.forEach((item, i) => {
+        assertString(item?.id, `taskState.itemIds[${i}].id`, { required: true, maxLen: 64 });
+        assertString(item.text, `taskState.itemIds[${i}].text`, { maxLen: 4000 });
+      });
+    }
     const questions = project.taskState.openQuestions;
     if (questions !== undefined) {
       if (!Array.isArray(questions) || questions.length > 500) {
