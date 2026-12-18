@@ -310,7 +310,7 @@ if (isDirect) {
 /*__USB_BUNDLE_START_V3__
 ===FILE: __MANIFEST__.json===
 {
-  "package.json": "c918f3915cc7dd3264c0cc85392a18ce42f4a001929426c1fd48a6f298bcaf0f",
+  "package.json": "d6e9b492bb98b0df060cb1f09675e7509a0c6e9362ef065463014193047b7725",
   "core.mjs": "b8d7e2f4e3d4274f1c6dd40897de8bbf37d6e9b89ef97875f68bd3ea3b240a22",
   "cli.mjs": "324c2aa89b80b408cd368a16784215e8cca2e607c24cce859cfac297be3635a9",
   "server.mjs": "50e04d6cd1d759458124e5cd5bfbc7673a2f85ebf52e09e19f1da85eece77adb",
@@ -318,17 +318,17 @@ if (isDirect) {
   "lib/security.mjs": "14369deb4c2bfec3b15ff6c0d07506d9a3907745ac3cc21f4088bc3625b8529b",
   "lib/lock.mjs": "a84e678ef6d58e7b2967f2e71ad50d3a657c7cc24c86a94c4f9e037d74f559bf",
   "lib/schema.mjs": "61f1cc67a36dd3d79899c2ff2bc400a5cf2d9e31413e1bda1aa2775978f8e27c",
-  "lib/git.mjs": "c8e947df4cb9747b01e808339caa60846566a3b65e753bb7c6c1f1e178575c38",
+  "lib/git.mjs": "3025593f014995239b29585405574489b668910bdce888b445838d9b0dbc7363",
   "lib/compaction.mjs": "05e4db22d79a5acc0abf264d60769d604657260b75f604285124035dac7f2cbf",
   "lib/items.mjs": "7a479d4017cc6979b98cffd30996dc4537cc66edd8ef94bc6fb488205f1142ec",
   "lib/context-metrics.mjs": "3217fed0a1c7fbb6954762af97a05c2e2d150d6c4ab56c9625183883b4bf1634",
   "lib/platforms.mjs": "28276368beb5f933c3c0db6c46cd541c5d66ddf9c460a3d891f8405c97847307",
   "LICENSE": "b912839aaefd3cc2f777eee630acf68f64c6c5959cb044a1f01638035782082e",
-  "README.md": "3742f97fc286124e2117c2ef51fce8dd220f688c25e8d77a605c576f0b2d15b9",
-  "README.tr.md": "be77af9804df0b1a5b7b8a982fc663c4711c7e7304904ea50a5540de6327102c",
+  "README.md": "e2966e5c1befb4b9525ad708723575cf7a31fb1fa5ec2d8f9459d8da22c014db",
+  "README.tr.md": "54266f5e2cfc3cce03c6326a1c51e79cf2a667c05aab8ad5fca1257ec9908e0d",
   "USAGE.md": "fbcdac6793f0aca96ccb6cce979ed9ef77e58446ae832c8159d4b8461b58b9a0",
   "SECURITY.md": "af3d0688959e686570fbeb9a143439f3090e16fb5c61d1ae47aa76aa7b11634d",
-  "CHANGELOG.md": "3dd71c08d398d5c57ac36d8cfb53fc4cfb62b8c762623737c55c0aea916c79f2",
+  "CHANGELOG.md": "439303edf8f5440cce2a517179d5e963705617b2d634535ec7315634ab8d901a",
   "PLATFORMS.md": "2877006fab0c007fa86a4983873d6ae8cd1100f5e4786a2d20e63ef650eaa11b",
   "THREAT_MODEL.md": "ac161e79093344949f4adc71be329e31e1c93affb0fbb74e3a08da1456d90f61",
   "RECOVERY.md": "1a3979bd087ef61d93c606a7f6ed653833c48672dc53a14be522a97c49c298d5",
@@ -338,7 +338,7 @@ if (isDirect) {
 ===FILE: package.json===
 {
   "name": "@peepsick/context-anything",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Switch Anything. Continue Everything. Local-first context portability and session continuity for AI agents.",
   "author": "PeepSick",
   "type": "module",
@@ -8515,14 +8515,17 @@ export function inspectGitRepo(repoPath, {
     }
     const repoIdentity = sha256Text(remoteUrl || path.basename(repoRoot)).slice(0, 24);
 
-    const branchRaw = runGit(repoPath, ['rev-parse', '--abbrev-ref', 'HEAD'], timeoutMs).trim();
-    const detachedHead = branchRaw === 'HEAD';
+    // A repository with no commits yet has no HEAD to resolve, but its branch name is known.
     let commitSha = '';
     try {
-      commitSha = runGit(repoPath, ['rev-parse', 'HEAD'], timeoutMs).trim();
+      commitSha = runGit(repoPath, ['rev-parse', '--verify', 'HEAD'], timeoutMs).trim();
     } catch {
       commitSha = 'UNBORN_HEAD';
     }
+    const branchRaw = commitSha === 'UNBORN_HEAD'
+      ? runGit(repoPath, ['symbolic-ref', '--short', 'HEAD'], timeoutMs).trim()
+      : runGit(repoPath, ['rev-parse', '--abbrev-ref', 'HEAD'], timeoutMs).trim();
+    const detachedHead = branchRaw === 'HEAD';
 
     const statusRaw = runGit(repoPath, ['status', '--porcelain=v1'], timeoutMs).trimEnd();
     const statusLines = statusRaw ? statusRaw.split(/\r?\n/).filter(Boolean) : [];
@@ -8735,6 +8738,9 @@ export function reconcileProjectState(project, { timeoutMs = DEFAULT_GIT_TIMEOUT
     status = 'STALE_CONTEXT';
   } else if (hasWorktreeChange) {
     status = 'WORKTREE_CHANGED';
+  } else if (liveGit.commitSha === 'UNBORN_HEAD') {
+    status = 'READY_WITH_LIMITATIONS';
+    notes.push('NO_COMMITS: make a first commit to verify changes.');
   } else if (liveGit.detachedHead) {
     status = 'READY_WITH_LIMITATIONS';
     notes.push('Repository is in detached HEAD state.');
@@ -10621,7 +10627,7 @@ Examples below use `context-anything`; the short alias is `ctxa`, and `usb-ctx` 
 - Existing `USB_CONTEXT_DIR`, `USB_CONTEXT_PORT`, and `USB_CONTEXT_ALLOWED_WORKSPACES` variables remain supported. `CONTEXT_ANYTHING_DIR`, `CONTEXT_ANYTHING_PORT`, and `CONTEXT_ANYTHING_ALLOWED_WORKSPACES` are accepted as aliases when the legacy variable is unset.
 - Existing data files, package schemas, checkpoint chains, encrypted backups, MCP tool names (`usb_context_*`), managed rule markers, and platform configuration keys/paths keep their legacy identifiers.
 
-## Key Capabilities (v0.3.1)
+## Key Capabilities (v0.3.2)
 
 - **SHA-256 Verified Universal Packages**: Exports compute a canonical SHA-256 digest (`sha256-canonical-v1`); imports verify schema version, types, nesting depth, expiration, prototype-pollution keys, and digest integrity before touching persisted data. *(Note: SHA-256 detects corruption/tampering against an expected digest, not cryptographic signer identity.)*
 - **Interprocess Locking & Optimistic Revisions**: Concurrent MCP servers, CLI commands, and dashboard edits coordinate via atomic `O_CREAT | O_EXCL` per-project locks with stale-PID recovery and revision checks.
@@ -10717,7 +10723,7 @@ Aşağıdaki örnekler `context-anything` kullanır; kısa diğer ad `ctxa`, esk
 - Mevcut `USB_CONTEXT_DIR`, `USB_CONTEXT_PORT` ve `USB_CONTEXT_ALLOWED_WORKSPACES` değişkenleri desteklenmeye devam eder. Eski değişken tanımlı değilse `CONTEXT_ANYTHING_DIR`, `CONTEXT_ANYTHING_PORT` ve `CONTEXT_ANYTHING_ALLOWED_WORKSPACES` diğer adları kullanılır.
 - Mevcut veri dosyaları, paket şemaları, kontrol noktası zincirleri, şifreli yedekler, MCP araç adları (`usb_context_*`), yönetilen kural işaretleri ve platform yapılandırma anahtarları/yolları eski kimliklerini korur.
 
-## Temel Yetenekler (v0.3.1)
+## Temel Yetenekler (v0.3.2)
 
 - **SHA-256 Doğrulamalı Evrensel Paketler**: Dışa aktarımlar kanonik SHA-256 özeti (`sha256-canonical-v1`) üretir; içe aktarımlar şema sürümü, türler, iç içe geçme derinliği, son kullanma, prototip kirliliği anahtarları ve özet bütünlüğünü kalıcı veriye dokunmadan doğrular. *(Not: SHA-256 beklenen özete karşı bozulma/oynama tespit eder; kriptografik imzalayan kimliği kanıtlamaz.)*
 - **Süreçler Arası Kilitleme ve İyimser Revizyonlar**: Eşzamanlı MCP sunucuları, CLI komutları ve dashboard düzenlemeleri atomik `O_CREAT | O_EXCL` proje kilitleriyle koordine olur; bayat PID kurtarma ve revizyon kontrolleri içerir.
@@ -10853,6 +10859,12 @@ Please report security issues privately using GitHub's private vulnerability rep
 
 ===FILE: CHANGELOG.md===
 # Changelog
+
+## [0.3.2]
+
+### Fixed
+- A Git repository with no commits yet no longer reports `WORKSPACE_MISMATCH`. It reports `READY_WITH_LIMITATIONS` with a `NO_COMMITS` note.
+- The package README shown on npm is current.
 
 ## [0.3.1]
 

@@ -62,7 +62,7 @@ Examples below use `context-anything`; the short alias is `ctxa`, and `usb-ctx` 
 - Existing `USB_CONTEXT_DIR`, `USB_CONTEXT_PORT`, and `USB_CONTEXT_ALLOWED_WORKSPACES` variables remain supported. `CONTEXT_ANYTHING_DIR`, `CONTEXT_ANYTHING_PORT`, and `CONTEXT_ANYTHING_ALLOWED_WORKSPACES` are accepted as aliases when the legacy variable is unset.
 - Existing data files, package schemas, checkpoint chains, encrypted backups, MCP tool names (`usb_context_*`), managed rule markers, and platform configuration keys/paths keep their legacy identifiers.
 
-## Key Capabilities (v0.3.1)
+## Key Capabilities (v0.3.2)
 
 - **SHA-256 Verified Universal Packages**: Exports compute a canonical SHA-256 digest (`sha256-canonical-v1`); imports verify schema version, types, nesting depth, expiration, prototype-pollution keys, and digest integrity before touching persisted data. *(Note: SHA-256 detects corruption/tampering against an expected digest, not cryptographic signer identity.)*
 - **Interprocess Locking & Optimistic Revisions**: Concurrent MCP servers, CLI commands, and dashboard edits coordinate via atomic `O_CREAT | O_EXCL` per-project locks with stale-PID recovery and revision checks.

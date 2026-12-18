@@ -105,7 +105,7 @@ const steps = [
 
 const terminalLines = [
   {prompt: true, text: 'context-anything doctor'},
-  {prompt: false, text: 'Context Anything Doctor v0.3.1'},
+  {prompt: false, text: 'Context Anything Doctor v0.3.2'},
   {prompt: false, muted: true, text: 'Node.js: v22 (LTS recommended) · local data directory ready'},
   {prompt: true, text: 'context-anything checkpoint my-app --agent claude-code --next "Ship auth middleware"'},
   {prompt: false, accent: true, text: 'Checkpoint saved · SHA-256 verified'},
@@ -479,7 +479,7 @@ export default function App() {
             <a className="transition hover:text-white" href="#install">
               Install
             </a>
-            <span className="text-slate-600">MIT licensed · v0.3.1</span>
+            <span className="text-slate-600">MIT licensed · v0.3.2</span>
           </div>
         </div>
       </footer>

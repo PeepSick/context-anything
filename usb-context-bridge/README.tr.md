@@ -62,7 +62,7 @@ Aşağıdaki örnekler `context-anything` kullanır; kısa diğer ad `ctxa`, esk
 - Mevcut `USB_CONTEXT_DIR`, `USB_CONTEXT_PORT` ve `USB_CONTEXT_ALLOWED_WORKSPACES` değişkenleri desteklenmeye devam eder. Eski değişken tanımlı değilse `CONTEXT_ANYTHING_DIR`, `CONTEXT_ANYTHING_PORT` ve `CONTEXT_ANYTHING_ALLOWED_WORKSPACES` diğer adları kullanılır.
 - Mevcut veri dosyaları, paket şemaları, kontrol noktası zincirleri, şifreli yedekler, MCP araç adları (`usb_context_*`), yönetilen kural işaretleri ve platform yapılandırma anahtarları/yolları eski kimliklerini korur.
 
-## Temel Yetenekler (v0.3.1)
+## Temel Yetenekler (v0.3.2)
 
 - **SHA-256 Doğrulamalı Evrensel Paketler**: Dışa aktarımlar kanonik SHA-256 özeti (`sha256-canonical-v1`) üretir; içe aktarımlar şema sürümü, türler, iç içe geçme derinliği, son kullanma, prototip kirliliği anahtarları ve özet bütünlüğünü kalıcı veriye dokunmadan doğrular. *(Not: SHA-256 beklenen özete karşı bozulma/oynama tespit eder; kriptografik imzalayan kimliği kanıtlamaz.)*
 - **Süreçler Arası Kilitleme ve İyimser Revizyonlar**: Eşzamanlı MCP sunucuları, CLI komutları ve dashboard düzenlemeleri atomik `O_CREAT | O_EXCL` proje kilitleriyle koordine olur; bayat PID kurtarma ve revizyon kontrolleri içerir.

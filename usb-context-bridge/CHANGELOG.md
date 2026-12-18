@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.2]
+
+### Fixed
+- A Git repository with no commits yet no longer reports `WORKSPACE_MISMATCH`. It reports `READY_WITH_LIMITATIONS` with a `NO_COMMITS` note.
+- The package README shown on npm is current.
+
 ## [0.3.1]
 
 ### Fixed
