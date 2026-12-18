@@ -23,14 +23,14 @@ test('rebrand: Context Anything package metadata, CLI aliases, and zero-dependen
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.name, '@peepsick/context-anything');
   assert.equal(pkg.license, 'MIT');
-  assert.equal(pkg.repository.url, 'https://github.com/PeepSick/context-anything.git');
+  assert.equal(pkg.repository.url, 'git+https://github.com/PeepSick/context-anything.git');
   assert.equal(pkg.homepage, 'https://contextanything.com');
   assert.equal(pkg.dependencies, undefined);
   assert.equal(pkg.devDependencies, undefined);
   assert.deepEqual(pkg.bin, {
-    'context-anything': './cli.mjs',
-    ctxa: './cli.mjs',
-    'usb-ctx': './cli.mjs'
+    'context-anything': 'cli.mjs',
+    ctxa: 'cli.mjs',
+    'usb-ctx': 'cli.mjs'
   });
 
   const help = runCli(['help'], { ...process.env });
