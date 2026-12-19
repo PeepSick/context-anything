@@ -2,25 +2,31 @@
 
 <img src="docs/logo.png" alt="Context Anything logo" width="560" />
 
-# Context Anything Free — Switch Anything. Continue Everything.
+# Context Anything
 
-- Context handoff between agents.
-- Structured project memory and checkpoints.
-- Local, offline, open source.
-- CLI and MCP integration.
-- Basic context compaction.
+### Switch Anything. Continue Everything.
 
-**Your project doesn't start over when your AI session ends.**
+**Your AI session ended. Your project didn't.**
 
-A local-first context bridge for AI coding agents. Save what matters — tasks, decisions, checkpoints and Git state — then pick up the work with another agent, IDE or chat.
+Local-first project memory and session handoffs for AI coding agents. Record what matters, create a checkpoint, and continue in a fresh session or another supported tool—without starting the project explanation from scratch.
 
-**Free & open source · Zero runtime npm dependencies · No cloud account required**
+[![npm](https://img.shields.io/npm/v/@peepsick/context-anything?label=npm)](https://www.npmjs.com/package/@peepsick/context-anything) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE) [![Node 20+](https://img.shields.io/badge/Node.js-20%2B-339933)](https://nodejs.org/) [![Sponsor](https://img.shields.io/badge/Sponsor-PeepSick-ea4aaa?logo=githubsponsors)](https://github.com/sponsors/PeepSick)
 
-[**Get started**](#quick-start) · [How it works](#how-it-works) · [Supported workflows](#supported-workflows) · [Documentation](#documentation) · [Website](https://contextanything.com) · [Türkçe](./README.tr.md)
+**Free & open source · Works offline · Zero runtime npm dependencies · No cloud account required**
+
+[**Quick start**](#quick-start) · [30-second demo](#see-it-in-30-seconds) · [Workflows](#supported-workflows) · [Security](#local-first-by-default) · [Website](https://contextanything.com) · [Türkçe](./README.tr.md)
 
 </div>
 
 ---
+
+## What you can do
+
+| Record | Continue | Stay in control |
+| --- | --- | --- |
+| Save objectives, decisions, blockers, next steps and bounded Git state. | Export a focused handoff prompt or use project-scoped MCP tools in a supported client. | Keep your records local, verify integrity and check workspace state before resuming. |
+
+**Typical flow:** `init` → record work → `checkpoint` → `resume`. No hosted memory account, automatic chat extraction or hidden model-memory access.
 
 ## Your AI session ended. Your project didn't.
 
